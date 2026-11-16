@@ -61,6 +61,8 @@ python scripts/install.py
 
    Canonical source files live in `.agents/agents`, `.agents/skills`, and `.agents/commands`. Use `awd-builder sync` to re-sync after editing canonical files; the project path is optional and defaults to the current directory. Synced outputs are tracked in `.awd-builder/sync-manifest.json`; conflicts with untracked or locally modified target files stop the sync. Review before using `awd-builder sync --force`, which overwrites those files. Sync does not delete stale outputs when a component or harness is removed from the plan.
 
+   To discard prior synced copies and rebuild from the current canonical workflow, preview with `awd-builder sync --reset --dry-run`, then run `awd-builder sync --reset`. Reset removes files recorded in the sync manifest (including local edits to those generated files), but leaves canonical `.agents/` files, overrides, memory, and untracked harness settings in place. Untracked files that collide with current outputs still block the reset unless `--force` is supplied.
+
    To enhance one canonical file using a Markdown plan, run:
 
    ```
@@ -134,6 +136,7 @@ For building an application rather than an agent workflow, `awd-builder app` set
 | `awd-builder evals diagnose [p]` | Reanalyze failed cases from a saved results JSON                     |
 | `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Enhance a canonical file from Markdown instructions, then sync |
 | `awd-builder sync [p]`           | Sync canonical `.agents` components to selected harnesses           |
+| `awd-builder sync [p] --reset`    | Remove manifest-tracked outputs, then rebuild them                   |
 | `awd-builder overrides --harness H --agent A` | Create a starter harness-specific agent override YAML |
 | `awd-builder app init [p]`      | Write an `app-workflow-plan.yaml` template into a project            |
 | `awd-builder app run [p]`       | Scaffold a Spec Kit app for all selected harness integrations        |

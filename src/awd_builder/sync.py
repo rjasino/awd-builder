@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import yaml
 
@@ -372,6 +372,39 @@ def _load_manifest(path):
     return data.get("files", {})
 
 
+def _manifest_outputs(target, files):
+    """Return safe paths recorded as generated outputs in a sync manifest."""
+    target = Path(target).resolve()
+    outputs = []
+    for relative in files:
+        if not isinstance(relative, str):
+            raise WorkflowError("invalid sync manifest: output paths must be strings")
+        portable = relative.replace("\\", "/")
+        windows_path = PureWindowsPath(relative)
+        path = Path(portable)
+        if (
+            not portable
+            or path.is_absolute()
+            or windows_path.is_absolute()
+            or windows_path.drive
+            or ".." in path.parts
+            or path.as_posix() == SYNC_MANIFEST.as_posix()
+        ):
+            raise WorkflowError(f"invalid sync manifest output path: {relative!r}")
+
+        destination = target / path
+        try:
+            destination.resolve().relative_to(target)
+        except (OSError, RuntimeError, ValueError) as error:
+            raise WorkflowError(f"unsafe sync manifest output path: {relative!r}") from error
+        if destination.exists() and destination.is_dir() and not destination.is_symlink():
+            raise WorkflowError(
+                f"sync reset only removes files, but manifest path is a directory: {destination}"
+            )
+        outputs.append((path.as_posix(), destination))
+    return outputs
+
+
 def adopt_existing_files(target, relative_paths):
     """Mark legacy outputs as managed after their contents are imported canonically."""
     target = Path(target)
@@ -388,15 +421,16 @@ def adopt_existing_files(target, relative_paths):
     manifest_path.write_text(json.dumps({"version": 1, "files": updated}, indent=2) + "\n", encoding="utf-8")
 
 
-def sync_workflow(target, harnesses, *, force=False):
+def sync_workflow(target, harnesses, *, force=False, reset=False):
     """Materialize canonical components, refusing to overwrite unmanaged edits."""
-    target = Path(target)
+    target = Path(target).resolve()
     try:
         outputs, warnings = build_outputs(target, harnesses)
     except OSError as error:
         raise WorkflowError(f"could not read canonical workflow files in {target}: {error}") from error
     manifest_path = target / SYNC_MANIFEST
     previous = _load_manifest(manifest_path)
+    managed_outputs = _manifest_outputs(target, previous) if reset else []
     conflicts = []
     for relative, data in outputs.items():
         destination = target / relative
@@ -409,6 +443,8 @@ def sync_workflow(target, harnesses, *, force=False):
         if current == data:
             continue
         previous_hash = previous.get(relative.as_posix())
+        if reset and relative.as_posix() in previous:
+            continue
         if not force and (not previous_hash or _digest(current) != previous_hash):
             conflicts.append(relative.as_posix())
     if conflicts:
@@ -416,6 +452,15 @@ def sync_workflow(target, harnesses, *, force=False):
             "sync would overwrite unmanaged or locally modified files: "
             f"{', '.join(conflicts)} (edit the canonical .agents source, or rerun with --force)"
         )
+
+    if reset:
+        for _, destination in managed_outputs:
+            if destination.is_file() or destination.is_symlink():
+                try:
+                    destination.unlink()
+                except OSError as error:
+                    raise WorkflowError(f"could not remove managed sync output {destination}: {error}") from error
+        previous = {}
 
     updated = dict(previous)
     for relative, data in outputs.items():
@@ -458,11 +503,17 @@ def run(args):
             harnesses = workflow_harnesses(plan)
         if args.dry_run:
             outputs, warnings = build_outputs(target, harnesses)
+            if args.reset:
+                managed_outputs = _manifest_outputs(target, _load_manifest(target / SYNC_MANIFEST))
+                print(f"Would reset {len(managed_outputs)} manifest-tracked output path(s):")
+                for relative, destination in managed_outputs:
+                    missing = " (already missing)" if not destination.exists() and not destination.is_symlink() else ""
+                    print(f"  {relative}{missing}")
             print(f"Would sync {len(outputs)} file(s) for: {', '.join(harnesses)}")
             for warning in dict.fromkeys(warnings):
                 print(f"  warning: {warning}")
             return 0
-        sync_workflow(target, harnesses, force=args.force)
+        sync_workflow(target, harnesses, force=args.force, reset=args.reset)
     except (WorkflowError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -475,4 +526,9 @@ def register(subparsers):
     parser.add_argument("--plan", default=PLAN_FILE, help="workflow plan file (use app-workflow-plan.yaml for app plans)")
     parser.add_argument("--force", action="store_true", help="overwrite unmanaged or locally modified target files")
     parser.add_argument("--dry-run", action="store_true", help="show planned sync outputs without changing files")
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="remove manifest-tracked outputs, then regenerate from canonical files",
+    )
     parser.set_defaults(func=run)

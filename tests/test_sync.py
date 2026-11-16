@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from awd_builder.lib import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS, WorkflowError  # noqa: E402
-from awd_builder.sync import sync_workflow  # noqa: E402
+from awd_builder.sync import run as sync_run, sync_workflow  # noqa: E402
 
 
 class SyncTests(unittest.TestCase):
@@ -83,6 +84,96 @@ class SyncTests(unittest.TestCase):
             destination.write_text("local edit", encoding="utf-8")
             with self.assertRaisesRegex(WorkflowError, "locally modified"):
                 sync_workflow(target, ["claude-code"])
+
+    def test_reset_removes_only_manifest_outputs_then_syncs_current_harnesses(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["claude-code", "cursor"])
+
+            edited_output = target / ".claude/agents/planner.md"
+            edited_output.write_text("edited by harness", encoding="utf-8")
+            unrelated = target / ".claude/settings.json"
+            unrelated.write_text('{"theme":"dark"}\n', encoding="utf-8")
+            override = target / ".awd-builder/overrides/claude-code/agents/planner.yaml"
+            override.parent.mkdir(parents=True)
+            override.write_text("model: sonnet\n", encoding="utf-8")
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["opencode"], reset=True)
+
+            self.assertFalse((target / ".claude/agents/planner.md").exists())
+            self.assertFalse((target / ".cursor/agents/planner.md").exists())
+            self.assertTrue((target / ".opencode/agents/planner.md").is_file())
+            self.assertTrue((target / ".opencode/commands/review.md").is_file())
+            self.assertTrue(unrelated.is_file())
+            self.assertTrue(override.is_file())
+            self.assertTrue((target / CANONICAL_AGENTS / "planner.md").is_file())
+
+            manifest = json.loads((target / ".awd-builder/sync-manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(manifest["files"])
+            self.assertFalse(any(path.startswith((".claude/", ".cursor/")) for path in manifest["files"]))
+
+    def test_reset_dry_run_lists_manifest_outputs_without_removing_them(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["claude-code"])
+
+            managed = target / ".claude/agents/planner.md"
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\ngenerator: claude-code\nharnesses: [claude-code]\n",
+                encoding="utf-8",
+            )
+            args = type(
+                "Args",
+                (),
+                {
+                    "path": str(target),
+                    "plan": "workflow-plan.yaml",
+                    "force": False,
+                    "dry_run": True,
+                    "reset": True,
+                },
+            )()
+            output = StringIO()
+
+            with redirect_stdout(output):
+                self.assertEqual(sync_run(args), 0)
+
+            self.assertIn(".claude/agents/planner.md", output.getvalue())
+            self.assertTrue(managed.is_file())
+
+    def test_reset_checks_unmanaged_conflicts_before_removing_managed_outputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["claude-code"])
+
+            managed = target / ".claude/agents/planner.md"
+            unmanaged = target / ".opencode/agents/planner.md"
+            unmanaged.parent.mkdir(parents=True)
+            unmanaged.write_text("user-owned", encoding="utf-8")
+
+            with self.assertRaisesRegex(WorkflowError, "unmanaged"):
+                sync_workflow(target, ["opencode"], reset=True)
+
+            self.assertTrue(managed.is_file())
+            self.assertEqual(unmanaged.read_text(encoding="utf-8"), "user-owned")
+
+    def test_reset_rejects_manifest_path_traversal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            manifest = target / ".awd-builder/sync-manifest.json"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('{"version":1,"files":{"../outside":"hash"}}\n', encoding="utf-8")
+
+            with self.assertRaisesRegex(WorkflowError, "invalid sync manifest output path"):
+                sync_workflow(target, ["claude-code"], reset=True)
 
     def test_agent_overrides_add_harness_metadata_without_owning_instructions(self):
         with tempfile.TemporaryDirectory() as temp:

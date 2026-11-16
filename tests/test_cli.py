@@ -21,6 +21,7 @@ class CliDefaultTargetTests(unittest.TestCase):
             ["evals", "run"],
             ["evals", "diagnose"],
             ["sync"],
+            ["sync", "--reset", "--dry-run"],
             ["overrides", "--harness", "opencode", "--agent", "planner"],
         )
         for command in commands:
