@@ -418,13 +418,32 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            with redirect_stdout(StringIO()):
+            with patch("awd_builder.evals.validate_eval_harness_installed") as validate_harness, \
+                    redirect_stdout(StringIO()):
                 result = run(self.make_args(target, dry_run=True))
 
             self.assertEqual(result, 0)
+            validate_harness.assert_not_called()
             self.assertFalse((target / DEFAULT_RESULTS_FILE).exists())
             self.assertFalse((target / DEFAULT_SUMMARY_FILE).exists())
 
+    def test_missing_harness_cli_fails_before_running_cases_or_writing_results(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            output = StringIO()
+            with patch(
+                "awd_builder.evals.validate_eval_harness_installed",
+                side_effect=WorkflowError("the opencode eval harness requires the 'opencode' CLI installed and available on PATH"),
+            ) as validate_harness, patch("awd_builder.evals.run_agent") as run_agent, \
+                    redirect_stdout(StringIO()), redirect_stderr(output):
+                result = run(self.make_args(target))
+
+            self.assertEqual(result, 2)
+            validate_harness.assert_called_once_with("opencode")
+            run_agent.assert_not_called()
+            self.assertIn("installed and available on PATH", output.getvalue())
+            self.assertFalse((target / DEFAULT_RESULTS_FILE).exists())
     def test_results_output_cannot_overwrite_eval_cases(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)

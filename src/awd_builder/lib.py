@@ -188,6 +188,23 @@ def find_executable(name):
     return path
 
 
+def validate_eval_harness_installed(harness):
+    """Fail early when the selected eval runtime CLI is unavailable."""
+    if harness == "codex":
+        cli = "codex"
+    elif harness in TOOLS:
+        cli = TOOLS[harness]["cli"]
+    else:
+        raise WorkflowError(f"eval execution for '{harness}' is not supported")
+
+    try:
+        return find_executable(cli)
+    except WorkflowError as error:
+        raise WorkflowError(
+            f"the {harness} eval harness requires the '{cli}' CLI installed and available on PATH"
+        ) from error
+
+
 def run_checked(args, cwd):
     result = subprocess.run(
         args,
@@ -241,8 +258,6 @@ def run_codex_eval(prompt, cwd, *, timeout):
         "exec",
         "--sandbox",
         "read-only",
-        "--ask-for-approval",
-        "never",
         "--ephemeral",
         "--skip-git-repo-check",
         "-",

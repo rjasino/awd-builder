@@ -23,6 +23,7 @@ from .lib import (
     load_yaml,
     run_agent,
     run_codex_eval,
+    validate_eval_harness_installed,
     workflow_generator,
     workflow_harnesses,
 )
@@ -720,6 +721,12 @@ def run(args):
             print(f"== {case['id']} (expected {case['expected']})")
             print(ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog))
         return 0
+
+    try:
+        validate_eval_harness_installed(eval_harness)
+    except WorkflowError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
 
     print(
         f"Running {len(cases)} routing case(s) for '{plan['name']}' "

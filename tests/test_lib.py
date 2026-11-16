@@ -5,10 +5,35 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.lib import run_agent, run_codex_eval  # noqa: E402
+from awd_builder.lib import (
+    WorkflowError,
+    run_agent,
+    run_codex_eval,
+    validate_eval_harness_installed,
+)  # noqa: E402
 
 
 class RunAgentTests(unittest.TestCase):
+    def test_eval_harness_installation_check_uses_expected_cli(self):
+        for harness, cli in (
+            ("opencode", "opencode"),
+            ("claude-code", "claude"),
+            ("codex", "codex"),
+        ):
+            with self.subTest(harness=harness), patch(
+                "awd_builder.lib.find_executable", return_value=cli
+            ) as find_executable:
+                self.assertEqual(validate_eval_harness_installed(harness), cli)
+                find_executable.assert_called_once_with(cli)
+
+    def test_eval_harness_installation_check_reports_missing_cli(self):
+        with patch(
+            "awd_builder.lib.find_executable",
+            side_effect=WorkflowError("'codex' was not found on PATH"),
+        ):
+            with self.assertRaisesRegex(WorkflowError, "codex.*installed.*PATH"):
+                validate_eval_harness_installed("codex")
+
     def test_codex_eval_uses_read_only_non_interactive_exec(self):
         prompt = "ROUTE: agent/planner"
         cwd = Path.cwd()
@@ -19,10 +44,11 @@ class RunAgentTests(unittest.TestCase):
         self.assertEqual(result, (0, "ROUTE: agent/planner", ""))
         args, actual_cwd, stdin_options, timeout = run.call_args[0]
         self.assertEqual(args[:2], ["codex", "exec"])
-        self.assertEqual(args[2:8], [
-            "--sandbox", "read-only",
-            "--ask-for-approval", "never",
-            "--ephemeral", "--skip-git-repo-check",
+        self.assertEqual(args[2:6], [
+            "--sandbox",
+            "read-only",
+            "--ephemeral",
+            "--skip-git-repo-check",
         ])
         self.assertEqual(args[-1], "-")
         self.assertEqual(actual_cwd, cwd)
