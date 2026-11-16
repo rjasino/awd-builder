@@ -46,9 +46,9 @@ python scripts/install.py
 
    Edit `<project>/workflow-plan.yaml`. Set `generator` to `claude-code` or `opencode` (the CLI that authors canonical files), choose one or more output `harnesses`, and list the folders, agents, skills, and commands you want. Supported output harnesses are `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, and `cursor`. Existing plans using the old `tool` field remain valid and map that tool as both generator and single output harness.
 
-   Set `model` to the model name your generator accepts, for example `sonnet` for Claude Code or `opencode-go/claude-haiku-5-5` for OpenCode. It is used for scaffolding, eval generation, and failure diagnosis; routing tests use the selected workflow harness's configured model. It is not copied into generated agents. To choose an agent's model, set `model` on that entry under `agents`. For an OpenCode target, use `provider/model` with an optional `#variant`. Leave the top-level model out to use the generator's default.
+   Set `model` to the model name your generator accepts, for example `sonnet` for Claude Code or `opencode-go/claude-haiku-5-5` for OpenCode. It is used for scaffolding, canonical-file enhancement, eval generation, and failure diagnosis; routing tests use the selected workflow harness's configured model. It is not copied into generated agents. To choose an agent's model, set `model` on that entry under `agents`. For an OpenCode target, use `provider/model` with an optional `#variant`. Leave the top-level model out to use the generator's default.
 
-   When OpenCode is the generator, `awd-builder` explicitly runs its built-in `build` agent for scaffolding, eval generation, and diagnosis. Routing tests instead run against the selected workflow harness and its configured agent.
+   When OpenCode is the generator, `awd-builder` explicitly runs its built-in `build` agent for scaffolding, canonical enhancement, eval generation, and diagnosis. Routing tests instead run against the selected workflow harness and its configured agent.
 
 2. Preview, then scaffold:
 
@@ -59,7 +59,15 @@ python scripts/install.py
 
    The scaffold creates canonical agents, skills, and commands under `.agents/`, asks the selected generator to author missing components, then syncs them to each selected harness. It also installs the generator helpers `skill-creator` and `command-creator` with `npx skills`. Skills use the Agent Skills format in `.agents/skills`; Claude Code and Cursor receive native skill copies because they do not discover that shared directory. Each authoring call costs tokens, so use `--dry-run` first.
 
-   Canonical source files live in `.agents/agents`, `.agents/skills`, and `.agents/commands`. Use `awd-builder sync <project>` to re-sync after editing canonical files. Synced outputs are tracked in `.awd-builder/sync-manifest.json`; conflicts with untracked or locally modified target files stop the sync. Review before using `awd-builder sync <project> --force`, which overwrites those files. Sync does not delete stale outputs when a component or harness is removed from the plan.
+   Canonical source files live in `.agents/agents`, `.agents/skills`, and `.agents/commands`. Use `awd-builder sync` to re-sync after editing canonical files; the project path is optional and defaults to the current directory. Synced outputs are tracked in `.awd-builder/sync-manifest.json`; conflicts with untracked or locally modified target files stop the sync. Review before using `awd-builder sync --force`, which overwrites those files. Sync does not delete stale outputs when a component or harness is removed from the plan.
+
+   To enhance one canonical file using a Markdown plan, run:
+
+   ```
+   awd-builder enhance --file .agents/agents/planner.md --instructions docs/plan.md
+   ```
+
+   The project path is optional and defaults to the current directory. The command uses the generator and model from `workflow-plan.yaml`, asks it to update the selected canonical file, then syncs the configured harnesses. Use `--dry-run` to preview the prompt without calling the generator or syncing. If a generated harness file has local edits, sync retains its conflict protection and may stop after the canonical file has been updated.
 
    From the project folder, generate a starter override with `awd-builder overrides --harness opencode --agent planner`. This creates `.awd-builder/overrides/opencode/agents/planner.yaml` without overwriting an existing file. Keep harness-specific agent metadata in these override files rather than editing generated agent files. For example, an OpenCode override can contain:
 
@@ -124,12 +132,13 @@ For building an application rather than an agent workflow, `awd-builder app` set
 | `awd-builder evals init [p]`    | Generate routing eval cases in `evals/routing.yaml`                 |
 | `awd-builder evals run [p]`     | Run routing evals and save JSON and Markdown reports                |
 | `awd-builder evals diagnose [p]` | Reanalyze failed cases from a saved results JSON                     |
-| `awd-builder sync <p>`          | Sync canonical `.agents` components to selected harnesses           |
+| `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Enhance a canonical file from Markdown instructions, then sync |
+| `awd-builder sync [p]`           | Sync canonical `.agents` components to selected harnesses           |
 | `awd-builder overrides --harness H --agent A` | Create a starter harness-specific agent override YAML |
 | `awd-builder app init [p]`      | Write an `app-workflow-plan.yaml` template into a project            |
 | `awd-builder app run [p]`       | Scaffold a Spec Kit app for all selected harness integrations        |
 
-`[p]` is an optional project folder and defaults to the current folder. `sync` still requires its project folder.
+`[p]` is an optional project folder and defaults to the current folder.
 
 Run any command with `--help` for all options.
 

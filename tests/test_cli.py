@@ -16,14 +16,33 @@ class CliDefaultTargetTests(unittest.TestCase):
             ["scaffold", "run"],
             ["app", "init"],
             ["app", "run"],
+            ["enhance", "--file", ".agents/agents/planner.md", "--instructions", "docs/plan.md"],
             ["evals", "init"],
             ["evals", "run"],
             ["evals", "diagnose"],
+            ["sync"],
             ["overrides", "--harness", "opencode", "--agent", "planner"],
         )
         for command in commands:
             with self.subTest(command=command):
                 self.assertEqual(parser.parse_args(command).path, ".")
+
+    def test_sync_and_enhance_accept_an_explicit_project_path(self):
+        parser = build_parser()
+        self.assertEqual(parser.parse_args(["sync", "my-project"]).path, "my-project")
+        self.assertEqual(
+            parser.parse_args(
+                [
+                    "enhance",
+                    "my-project",
+                    "--file",
+                    ".agents/agents/planner.md",
+                    "--instructions",
+                    "docs/plan.md",
+                ]
+            ).path,
+            "my-project",
+        )
 
     def test_legacy_evals_path_invocation_maps_to_run(self):
         captured = []
