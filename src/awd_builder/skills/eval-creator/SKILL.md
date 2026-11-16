@@ -64,7 +64,7 @@ Rules for the file:
 The runner is the `awd-builder` CLI, installed on the user's machine. Run:
 
 ```
-awd-builder evals run [project-folder]
+awd-builder evals run [project-folder] --harness <harness>
 ```
 
-The project folder defaults to the current directory. Each run writes `evals/results.json` and a reviewable Markdown summary at `evals/results.md`. Routing runs against the selected workflow harness; failure diagnosis uses the configured generator in an isolated temporary workspace. Run `awd-builder evals diagnose` to retry diagnosis from saved results without rerunning cases. Add `--no-analysis` to skip automatic diagnosis, `--dry-run` to print the routing prompts without calling an agent, or `--only <id>` to run one case.
+The project folder defaults to the current directory. `--harness` is required and must name a harness selected in `workflow-plan.yaml`; currently supported eval runtimes are OpenCode, Claude Code, and Codex. Each run writes `evals/results.json` and a reviewable Markdown summary at `evals/results.md`. Routing runs against the explicitly selected workflow harness; failure diagnosis uses the configured generator in an isolated temporary workspace. Run `awd-builder evals diagnose` to retry diagnosis from saved results without rerunning cases. Add `--no-analysis` to skip automatic diagnosis, `--dry-run` to print the routing prompts without calling an agent, or `--only <id>` to run one case.

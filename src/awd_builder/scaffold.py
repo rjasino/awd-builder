@@ -301,7 +301,7 @@ def run(args):
 
     print("\nDone. Canonical workflow files are under .agents and synced to the selected harnesses.")
     print("Ask your agent to use the eval-creator skill to create the routing evals,")
-    print(f'then run: awd-builder evals "{target}"')
+    print(f'then run: awd-builder evals run "{target}" --harness <harness>')
     return 0
 
 

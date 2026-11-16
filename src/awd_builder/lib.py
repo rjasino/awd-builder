@@ -56,6 +56,7 @@ HARNESS_NAMES = (
     "cursor",
 )
 GENERATOR_NAMES = tuple(TOOLS)
+EVAL_HARNESS_NAMES = ("opencode", "claude-code", "codex")
 
 
 class WorkflowError(Exception):
@@ -230,6 +231,23 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
             args.append("--auto")
         args += [*model_args, "--file", str(prompt_file), "Follow the attached instructions."]
         return _run(args, cwd, {"stdin": subprocess.DEVNULL}, timeout)
+
+
+def run_codex_eval(prompt, cwd, *, timeout):
+    """Run one routing case with Codex in a non-interactive read-only sandbox."""
+    exe = find_executable("codex")
+    args = [
+        exe,
+        "exec",
+        "--sandbox",
+        "read-only",
+        "--ask-for-approval",
+        "never",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-",
+    ]
+    return _run(args, cwd, {"input": prompt}, timeout)
 
 
 def _run(args, cwd, stdin_options, timeout):

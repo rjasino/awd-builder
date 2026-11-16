@@ -7,6 +7,7 @@ Scaffold one canonical agent workflow and sync it to OpenCode, Claude Code, Code
 - Python 3.9 or newer
 - Node.js (provides `npx`, used to install `skill-creator` and `command-creator`)
 - Claude Code (`claude`) or OpenCode (`opencode`) on your PATH and signed in as the authoring generator
+- Codex CLI (`codex`) on your PATH and signed in when Codex is selected as an eval harness
 
 ## Install
 
@@ -46,9 +47,9 @@ python scripts/install.py
 
    Edit `<project>/workflow-plan.yaml`. Set `generator` to `claude-code` or `opencode` (the CLI that authors canonical files), choose one or more output `harnesses`, and list the folders, agents, skills, and commands you want. Supported output harnesses are `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, and `cursor`. Existing plans using the old `tool` field remain valid and map that tool as both generator and single output harness.
 
-   Set `model` to the model name your generator accepts, for example `sonnet` for Claude Code or `opencode-go/claude-haiku-5-5` for OpenCode. It is used for scaffolding, canonical-file enhancement, eval generation, and failure diagnosis; routing tests use the selected workflow harness's configured model. It is not copied into generated agents. To choose an agent's model, set `model` on that entry under `agents`. For an OpenCode target, use `provider/model` with an optional `#variant`. Leave the top-level model out to use the generator's default.
+   Set `model` to the model name your generator accepts, for example `sonnet` for Claude Code or `opencode-go/claude-haiku-5-5` for OpenCode. It is used for scaffolding, canonical-file enhancement, eval generation, and failure diagnosis; routing tests use the explicitly selected workflow harness's configured model. It is not copied into generated agents. To choose an agent's model, set `model` on that entry under `agents`. For an OpenCode target, use `provider/model` with an optional `#variant`. Leave the top-level model out to use the generator's default.
 
-   When OpenCode is the generator, `awd-builder` explicitly runs its built-in `build` agent for scaffolding, canonical enhancement, eval generation, and diagnosis. Routing tests instead run against the selected workflow harness and its configured agent.
+   When OpenCode is the generator, `awd-builder` explicitly runs its built-in `build` agent for scaffolding, canonical enhancement, eval generation, and diagnosis. Routing tests run against the harness explicitly passed with `--harness`, using that harness's configured agent/model.
 
 2. Preview, then scaffold:
 
@@ -96,13 +97,15 @@ python scripts/install.py
 
    This uses the `eval-creator` skill in an isolated temporary workspace to write `evals/routing.yaml` from the current canonical files in `.agents/`, so direct edits to agents, skills, or commands are reflected without updating the component list in `workflow-plan.yaml`. Only canonical workflow context is copied; project harness configs and generated workflow agents are excluded. The validated file is copied back, and the temporary workspace is deleted. The plan still provides workflow metadata and generator settings. Use `--dry-run` to preview the prompt or `--force` to replace an existing eval file. Review and edit the generated cases as needed.
 
-4. Run the routing evals:
+4. Run the routing evals against the harness you want to test:
+
+   For example, if Codex is selected in `workflow-plan.yaml`:
 
    ```
-   awd-builder evals run
+   awd-builder evals run --harness codex
    ```
 
-   Each run executes the cases against the selected workflow harness (defaults to the generator if it is a selected harness); use `--harness` to choose another supported runtime. For OpenCode, this uses the project's configured default agent, not `build`. It saves a JSON report to `evals/results.json` and a Markdown summary to `evals/results.md`. The JSON includes per-case expected and actual routes, pass status, agent output, and a snapshot of canonical component IDs, descriptions, paths, and hashes. The summary shows whether all cases passed, details failed cases, and lists every case in a table. On failures, the configured generator analyzes the saved results in an isolated temporary workspace; the workspace is removed afterward. Both reports are overwritten on each run. Use `--output <path>` or `--summary <path>` to choose project-relative output paths. Use `--no-analysis` to skip automatic diagnosis, or `awd-builder evals diagnose` to retry diagnosis later without rerunning cases. Diagnosis warns if canonical files changed since the run. `--dry-run` prints prompts without calling the agent or saving results; `--only <id>` runs one case. The exit code is 0 when every case passes, 1 when any fails, and 2 on a configuration or results-writing error. The previous `awd-builder evals <project>` form remains supported as an alias for `evals run <project>`.
+   `--harness` is required; choose a harness listed in `workflow-plan.yaml`. Supported eval runtimes are OpenCode, Claude Code, and Codex. The generator remains the authoring CLI used by `evals init` and failure analysis; it does not select the eval runtime. OpenCode uses the project's configured default agent, not `build`; Codex runs non-interactively in a read-only sandbox. Codex command fallbacks such as `awd-command-review` are treated as aliases for their canonical `command/review` route, not as separate skills. Older eval cases that expect generated fallback IDs are normalized to canonical routes when loaded; rerun `awd-builder evals init --force` to refresh the file itself. Each run saves a JSON report to `evals/results.json` and a Markdown summary to `evals/results.md`. The JSON includes per-case expected and actual routes, pass status, agent output, and a snapshot of canonical component IDs, descriptions, paths, and hashes. On failures, the configured generator analyzes the saved results in an isolated temporary workspace. Use `--output <path>` or `--summary <path>` to choose project-relative output paths, `--no-analysis` to skip diagnosis, `--dry-run` to preview prompts, or `--only <id>` to run one case. The previous `awd-builder evals <project>` alias remains supported, but it also requires `--harness`.
 
 ## Application projects (Spec Kit)
 
@@ -132,7 +135,7 @@ For building an application rather than an agent workflow, `awd-builder app` set
 | `awd-builder scaffold init [p]` | Write a `workflow-plan.yaml` template into a project               |
 | `awd-builder scaffold run [p]`  | Generate canonical workflow files and sync the selected harnesses  |
 | `awd-builder evals init [p]`    | Generate routing eval cases in `evals/routing.yaml`                 |
-| `awd-builder evals run [p]`     | Run routing evals and save JSON and Markdown reports                |
+| `awd-builder evals run [p] --harness H` | Run routing evals against a selected harness and save reports |
 | `awd-builder evals diagnose [p]` | Reanalyze failed cases from a saved results JSON                     |
 | `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Enhance a canonical file from Markdown instructions, then sync |
 | `awd-builder sync [p]`           | Sync canonical `.agents` components to selected harnesses           |

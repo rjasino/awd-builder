@@ -13,19 +13,20 @@ from .lib import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
+    EVAL_HARNESS_NAMES,
     EVAL_FILE,
     GENERATOR_NAMES,
-    HARNESS_NAMES,
     NAME_PATTERN,
     PLAN_FILE,
     WorkflowError,
     load_plan,
     load_yaml,
     run_agent,
+    run_codex_eval,
     workflow_generator,
     workflow_harnesses,
 )
-from .sync import _component_name, _markdown_parts
+from .sync import SYNC_MANIFEST, _component_name, _load_manifest, _markdown_parts
 
 DEFAULT_TIMEOUT = 300
 DEFAULT_RESULTS_FILE = "evals/results.json"
@@ -43,6 +44,9 @@ Current canonical workflow components (use these IDs and descriptions):
 
 Decide which single agent, skill, or command in this project should handle the request. Commands are explicitly invoked;
 choose one only if the request explicitly invokes that command. If none fits, choose none.
+Some harnesses expose canonical agents and commands as fallback skills named `awd-agent-<name>` and
+`awd-command-<name>`. These are packaging aliases, not separate canonical routes: report them as
+`agent/<name>` and `command/<name>`, respectively.
 
 <request>
 {prompt}
@@ -83,22 +87,63 @@ def _canonical_parts(path):
         raise WorkflowError(f"could not read canonical component {path}: {error}") from error
 
 
+def _generated_fallback_skill_names(target):
+    """Find sync-generated skill fallbacks so they are not mistaken for canonical skills."""
+    target = Path(target)
+    names = set()
+
+    for relative in _load_manifest(target / SYNC_MANIFEST):
+        if not isinstance(relative, str):
+            continue
+        parts = Path(relative).parts
+        if (
+            len(parts) == 4
+            and parts[:2] == CANONICAL_SKILLS.parts
+            and parts[-1] == "SKILL.md"
+            and parts[2].startswith(("awd-agent-", "awd-command-"))
+        ):
+            names.add(parts[2])
+
+    # Also recognize current fallbacks if the project has not yet got a sync manifest.
+    for kind, root in (("agent", CANONICAL_AGENTS), ("command", CANONICAL_COMMANDS)):
+        for source in sorted((target / root).glob("*.md")):
+            metadata, _ = _canonical_parts(source)
+            name = _component_name(metadata, source)
+            names.add(f"awd-{kind}-{name}")
+    return names
+
+
 def load_canonical_components(target):
-    """Load the current routable component inventory from canonical `.agents` files."""
+    """Load current canonical components, excluding sync-generated fallback skills."""
     target = Path(target)
     inventory = []
+    agent_items = []
+    command_items = []
 
     for source in sorted((target / CANONICAL_AGENTS).glob("*.md")):
         metadata, _ = _canonical_parts(source)
-        inventory.append({
+        agent_items.append({
             "kind": "agent",
             "name": _component_name(metadata, source),
             "description": _canonical_description(metadata, source),
             "path": source,
         })
 
+    for source in sorted((target / CANONICAL_COMMANDS).glob("*.md")):
+        metadata, _ = _canonical_parts(source)
+        command_items.append({
+            "kind": "command",
+            "name": _component_name(metadata, source),
+            "description": _canonical_description(metadata, source, required=False),
+            "path": source,
+        })
+
+    fallback_skill_names = _generated_fallback_skill_names(target)
+    inventory.extend(agent_items)
     skills_dir = target / CANONICAL_SKILLS
     for source in sorted(skills_dir.rglob("SKILL.md")) if skills_dir.is_dir() else ():
+        if source.parent.name in fallback_skill_names:
+            continue
         metadata, _ = _canonical_parts(source)
         name = source.parent.name
         if not NAME_PATTERN.fullmatch(name):
@@ -110,14 +155,7 @@ def load_canonical_components(target):
             "path": source,
         })
 
-    for source in sorted((target / CANONICAL_COMMANDS).glob("*.md")):
-        metadata, _ = _canonical_parts(source)
-        inventory.append({
-            "kind": "command",
-            "name": _component_name(metadata, source),
-            "description": _canonical_description(metadata, source, required=False),
-            "path": source,
-        })
+    inventory.extend(command_items)
 
     seen = set()
     for item in inventory:
@@ -141,6 +179,7 @@ def _populate_eval_workspace(target, workspace, plan, *, evals_path=None, result
     """Copy only canonical workflow context into an isolated generator workspace."""
     target = Path(target)
     workspace = Path(workspace)
+    fallback_skill_names = _generated_fallback_skill_names(target)
     try:
         for relative in (CANONICAL_AGENTS, CANONICAL_SKILLS, CANONICAL_COMMANDS):
             source = target / relative
@@ -150,7 +189,17 @@ def _populate_eval_workspace(target, workspace, plan, *, evals_path=None, result
                 raise WorkflowError(f"canonical directory contains a symlink and cannot be isolated safely: {source}")
             destination = workspace / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(source, destination)
+            if relative == CANONICAL_SKILLS:
+                source_root = source.resolve()
+
+                def ignore_fallbacks(directory, names):
+                    if Path(directory).resolve() == source_root:
+                        return [name for name in names if name in fallback_skill_names]
+                    return []
+
+                shutil.copytree(source, destination, ignore=ignore_fallbacks)
+            else:
+                shutil.copytree(source, destination)
 
         # Keep plan metadata only; its component lists can be stale.
         clean_plan = {
@@ -182,6 +231,7 @@ def load_cases(evals_path, inventory):
         raise WorkflowError(f"{evals_path} needs a non-empty 'cases' list")
 
     known = {f"{item['kind']}/{item['name']}" for item in inventory}
+    fallback_aliases = _fallback_route_aliases(inventory)
     ids = set()
     loaded = []
     for case in cases:
@@ -202,6 +252,7 @@ def load_cases(evals_path, inventory):
                 f"case '{case_id}': 'expected' must be agent/<name>, skill/<name>, "
                 "command/<name>, or none"
             )
+        expected = fallback_aliases.get(expected, expected)
         if expected != "none" and expected not in known:
             raise WorkflowError(f"case '{case_id}': '{expected}' is not defined in the canonical workflow files")
         loaded.append({"id": case_id, "prompt": prompt, "expected": expected})
@@ -216,6 +267,31 @@ def parse_route(output):
     if last.group(3):
         return "none"
     return f"{last.group(1).lower()}/{last.group(2).lower()}"
+
+
+def _fallback_route_aliases(inventory):
+    aliases = {}
+    for item in inventory:
+        kind = item["kind"]
+        if kind in ("agent", "command"):
+            fallback = f"skill/awd-{kind}-{item['name']}"
+            aliases[fallback] = f"{kind}/{item['name']}"
+    return aliases
+
+
+def run_eval_harness(harness, prompt, target, timeout):
+    """Run a routing prompt using the selected harness's non-interactive runtime."""
+    if harness == "codex":
+        return run_codex_eval(prompt, target, timeout=timeout)
+    return run_agent(
+        harness,
+        prompt,
+        target,
+        write=False,
+        timeout=timeout,
+        model=None,
+        agent=None,
+    )
 
 
 def snapshot_components(target, inventory):
@@ -586,32 +662,24 @@ def init(args):
         return 2
 
     print(f"Generated {len(cases)} routing case(s) in {evals_path}")
-    print(f'Edit the cases if needed, then run: awd-builder evals run "{target}"')
+    print(
+        f'Edit the cases if needed, then run: awd-builder evals run "{target}" --harness <harness>'
+    )
     return 0
 
 
 def resolve_eval_harness(plan, requested=None):
     selected = workflow_harnesses(plan)
-    generator = workflow_generator(plan)
-    harness = requested
-    if harness is not None:
-        if harness not in selected:
-            raise WorkflowError(f"harness '{harness}' is not selected in workflow-plan.yaml")
-    elif generator in selected:
-        harness = generator
-    elif len(selected) == 1:
-        harness = selected[0]
-    elif len(selected) > 1:
-        raise WorkflowError("choose an eval target with --harness when multiple harnesses are selected")
-    else:
-        raise WorkflowError("the workflow plan must select an eval target harness")
-
-    if harness not in GENERATOR_NAMES:
+    if requested is None:
+        raise WorkflowError("`--harness` is required for `evals run`")
+    if requested not in selected:
+        raise WorkflowError(f"harness '{requested}' is not selected in workflow-plan.yaml")
+    if requested not in EVAL_HARNESS_NAMES:
         raise WorkflowError(
-            f"eval execution for '{harness}' is not supported yet; supported eval harnesses are: "
-            f"{', '.join(GENERATOR_NAMES)}"
+            f"eval execution for '{requested}' is not supported yet; supported eval harnesses are: "
+            f"{', '.join(EVAL_HARNESS_NAMES)}"
         )
-    return harness
+    return requested
 
 
 def run(args):
@@ -653,29 +721,27 @@ def run(args):
             print(ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog))
         return 0
 
-    generator = workflow_generator(plan)
     print(
         f"Running {len(cases)} routing case(s) for '{plan['name']}' "
         f"against {eval_harness} workflow in {target}\n"
     )
     catalog = format_component_catalog(inventory)
+    fallback_aliases = _fallback_route_aliases(inventory)
     failed = []
     results = []
     for case in cases:
         try:
-            code, stdout, stderr = run_agent(
+            code, stdout, stderr = run_eval_harness(
                 eval_harness,
                 ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog),
                 target,
-                write=False,
-                timeout=args.timeout,
-                model=None,
-                agent=None,
+                args.timeout,
             )
         except WorkflowError as error:
             code, stdout, stderr = None, "", str(error)
 
-        actual = parse_route(stdout)
+        reported_route = parse_route(stdout)
+        actual = fallback_aliases.get(reported_route, reported_route)
         passed = actual == case["expected"]
         results.append({
             "id": case["id"],
@@ -756,7 +822,9 @@ def diagnose(args):
         plan = load_plan(plan_path)
         inventory = load_canonical_components(target)
         if not results_path.is_file():
-            raise WorkflowError(f"results file not found: {results_path}; run `awd-builder evals run` first")
+            raise WorkflowError(
+                f"results file not found: {results_path}; run `awd-builder evals run --harness <harness>` first"
+            )
         try:
             payload = json.loads(results_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as error:
@@ -854,7 +922,12 @@ def register(subparsers):
     run_parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
     run_parser.add_argument("--plan", default=PLAN_FILE, help=f"plan file, relative to the project folder (default: {PLAN_FILE})")
     run_parser.add_argument("--evals", default=EVAL_FILE, help=f"eval file, relative to the project folder (default: {EVAL_FILE})")
-    run_parser.add_argument("--harness", choices=HARNESS_NAMES, help="workflow harness to evaluate (defaults to the generator when selected)")
+    run_parser.add_argument(
+        "--harness",
+        choices=EVAL_HARNESS_NAMES,
+        required=True,
+        help="selected workflow harness to evaluate",
+    )
     run_parser.add_argument("--only", action="append", default=[], metavar="ID", help="run only this case id (repeatable)")
     run_parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds per case (default: %(default)s)")
     run_parser.add_argument("--output", default=DEFAULT_RESULTS_FILE, help=f"results JSON path, relative to the project (default: {DEFAULT_RESULTS_FILE})")

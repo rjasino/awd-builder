@@ -32,6 +32,14 @@ class HarnessPlanTests(unittest.TestCase):
             with self.subTest(harnesses=harnesses), self.assertRaises(WorkflowError):
                 validate_plan({"name": "invalid", "generator": "claude-code", "harnesses": harnesses})
 
+    def test_codex_is_a_sync_harness_not_a_generator(self):
+        with self.assertRaisesRegex(WorkflowError, "'generator' must be one of"):
+            validate_plan({
+                "name": "sample",
+                "generator": "codex",
+                "harnesses": ["codex"],
+            })
+
     def test_opencode_generator_model_uses_provider_model_format(self):
         plan = {
             "name": "sample",

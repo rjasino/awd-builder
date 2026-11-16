@@ -19,9 +19,9 @@ harnesses:
   # - pi
   # - cursor
 
-# Model used by the generator and routing evals. It is not copied into
-# generated agents. Use a model name the generator accepts. Leave it out to use
-# the generator's default model.
+# Model used by generator-authored files and eval generation/analysis. Routing
+# eval runs use the selected harness's configured model. This is not copied
+# into generated agents. Leave it out to use the generator's default model.
 model: sonnet
 
 # Folders to create in the project, relative to its root.

@@ -17,10 +17,13 @@ from awd_builder.evals import (  # noqa: E402
     init,
     load_cases,
     load_canonical_components,
+    resolve_eval_harness,
     run,
     save_results,
+    _populate_eval_workspace,
 )
-from awd_builder.lib import load_plan  # noqa: E402
+from awd_builder.lib import WorkflowError, load_plan  # noqa: E402
+from awd_builder.sync import sync_workflow  # noqa: E402
 
 
 class EvalResultTests(unittest.TestCase):
@@ -65,6 +68,7 @@ class EvalResultTests(unittest.TestCase):
             "path": str(target),
             "plan": "workflow-plan.yaml",
             "evals": "evals/routing.yaml",
+            "harness": "opencode",
             "only": [],
             "timeout": 30,
             "dry_run": False,
@@ -224,6 +228,117 @@ class EvalResultTests(unittest.TestCase):
             cases = load_cases(eval_path, load_canonical_components(target))
 
             self.assertEqual(cases[0]["expected"], "skill/triage")
+
+    def test_legacy_fallback_skill_expectations_normalize_to_canonical_routes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            eval_path = target / "evals/routing.yaml"
+            eval_path.write_text(
+                "cases:\n"
+                "  - id: review\n"
+                "    prompt: Run the review command\n"
+                "    expected: skill/awd-command-review\n",
+                encoding="utf-8",
+            )
+
+            cases = load_cases(eval_path, load_canonical_components(target))
+
+            self.assertEqual(cases[0]["expected"], "command/review")
+
+    def test_sync_generated_fallback_skills_are_excluded_from_inventory_and_eval_workspace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["codex", "pi"])
+
+            inventory = load_canonical_components(target)
+            routes = {f"{item['kind']}/{item['name']}" for item in inventory}
+            self.assertIn("agent/planner", routes)
+            self.assertIn("command/review", routes)
+            self.assertNotIn("skill/awd-command-review", routes)
+            self.assertNotIn("skill/awd-agent-planner", routes)
+
+            plan = load_plan(target / "workflow-plan.yaml")
+            with tempfile.TemporaryDirectory() as workspace_dir:
+                workspace = Path(workspace_dir)
+                _populate_eval_workspace(target, workspace, plan)
+                copied_skills = workspace / ".agents/skills"
+                self.assertTrue((copied_skills / "triage/SKILL.md").is_file())
+                self.assertFalse((copied_skills / "awd-command-review").exists())
+                self.assertFalse((copied_skills / "awd-agent-planner").exists())
+
+    def test_codex_fallback_skill_route_is_normalized_to_canonical_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\ngenerator: opencode\nharnesses: [codex]\n",
+                encoding="utf-8",
+            )
+            (target / "evals/routing.yaml").write_text(
+                "cases:\n"
+                "  - id: review-command\n"
+                "    prompt: /review the changed files\n"
+                "    expected: command/review\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["codex"])
+
+            with patch(
+                "awd_builder.evals.run_codex_eval",
+                return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
+            ) as codex, redirect_stdout(StringIO()):
+                result = run(self.make_args(target, harness="codex", no_analysis=True))
+
+            self.assertEqual(result, 0)
+            codex.assert_called_once()
+            self.assertIn("command/review: Review changes", codex.call_args[0][0])
+            self.assertNotIn("skill/awd-command-review:", codex.call_args[0][0])
+            payload = json.loads((target / DEFAULT_RESULTS_FILE).read_text(encoding="utf-8"))
+            self.assertEqual(payload["eval_harness"], "codex")
+            self.assertEqual(payload["results"][0]["actual"], "command/review")
+            self.assertTrue(payload["results"][0]["passed"])
+
+    def test_opencode_route_to_codex_command_fallback_normalizes_to_canonical_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\ngenerator: opencode\nharnesses: [opencode, codex]\n",
+                encoding="utf-8",
+            )
+            (target / "evals/routing.yaml").write_text(
+                "cases:\n"
+                "  - id: review-command\n"
+                "    prompt: /review the changed files\n"
+                "    expected: command/review\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["codex"])
+
+            with patch(
+                "awd_builder.evals.run_agent",
+                return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
+            ), redirect_stdout(StringIO()):
+                result = run(self.make_args(target, harness="opencode", no_analysis=True))
+
+            self.assertEqual(result, 0)
+            payload = json.loads((target / DEFAULT_RESULTS_FILE).read_text(encoding="utf-8"))
+            self.assertEqual(payload["eval_harness"], "opencode")
+            self.assertEqual(payload["results"][0]["actual"], "command/review")
+            self.assertTrue(payload["results"][0]["passed"])
+
+    def test_eval_harness_is_required_and_must_be_selected(self):
+        plan = {"name": "sample", "tool": "opencode", "harnesses": ["codex"]}
+        with self.assertRaisesRegex(WorkflowError, "`--harness` is required"):
+            resolve_eval_harness(plan)
+        with self.assertRaisesRegex(WorkflowError, "not selected"):
+            resolve_eval_harness(plan, "opencode")
+        self.assertEqual(resolve_eval_harness(plan, "codex"), "codex")
 
     def test_failure_analysis_can_be_disabled(self):
         with tempfile.TemporaryDirectory() as temp:
