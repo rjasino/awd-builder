@@ -11,6 +11,7 @@ import yaml
 
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 OPENCODE_MODEL_PATTERN = re.compile(r"^[^\s#/]+/[^\s#]+(?:#[^\s#]+)?$")
+EVAL_ROUTE_PATTERN = re.compile(r"^(agent|skill|command)/[a-z0-9]+(?:-[a-z0-9]+)*$")
 PLAN_FILE = "workflow-plan.yaml"
 APP_PLAN_FILE = "app-workflow-plan.yaml"
 EVAL_FILE = "evals/routing.yaml"
@@ -116,10 +117,13 @@ def validate_plan(plan):
         raise WorkflowError("the plan needs a 'name'")
     harnesses = workflow_harnesses(plan)
     if not harnesses:
-        raise WorkflowError(f"'harnesses' must contain at least one of: {', '.join(HARNESS_NAMES)}")
+        raise WorkflowError(
+            f"'harnesses' must contain at least one of: {', '.join(WORKFLOW_HARNESS_NAMES)}"
+        )
     generator = workflow_generator(plan)
     if generator not in GENERATOR_NAMES:
         raise WorkflowError(f"'generator' must be one of: {', '.join(GENERATOR_NAMES)}")
+    workflow_eval_exclusions(plan)
     if plan.get("model") is not None:
         if generator == "opencode":
             check_opencode_model(plan["model"], "'model'")
@@ -176,6 +180,38 @@ def check_opencode_model(value, where):
             f"{where} must use OpenCode's provider/model format with an optional #variant, "
             "for example opencode-go/claude-haiku-5-5"
         )
+
+
+def workflow_eval_exclusions(plan):
+    """Return canonical route IDs excluded from this workflow's routing evals."""
+    settings = plan.get("evals", {})
+    if settings is None:
+        settings = {}
+    if not isinstance(settings, dict):
+        raise WorkflowError("'evals' must be a mapping")
+    if not all(isinstance(key, str) for key in settings):
+        raise WorkflowError("'evals' setting names must be strings")
+    unsupported = sorted(set(settings) - {"exclude"})
+    if unsupported:
+        raise WorkflowError(
+            f"unsupported 'evals' setting(s): {', '.join(map(str, unsupported))}; "
+            "currently supported: exclude"
+        )
+    exclusions = settings.get("exclude", [])
+    if exclusions is None:
+        exclusions = []
+    if not isinstance(exclusions, list) or not all(isinstance(route, str) for route in exclusions):
+        raise WorkflowError("'evals.exclude' must be a list of routes such as skill/spec-kit")
+    invalid = [route for route in exclusions if not EVAL_ROUTE_PATTERN.fullmatch(route)]
+    if invalid:
+        raise WorkflowError(
+            "'evals.exclude' routes must use agent/<kebab-case-id>, "
+            "skill/<kebab-case-id>, or command/<kebab-case-id>; "
+            f"invalid: {', '.join(map(str, invalid))}"
+        )
+    if len(set(exclusions)) != len(exclusions):
+        raise WorkflowError("'evals.exclude' must not contain duplicate routes")
+    return tuple(exclusions)
 
 
 def components(plan):

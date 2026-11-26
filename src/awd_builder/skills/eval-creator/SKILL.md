@@ -13,10 +13,11 @@ Do not write checks for output quality, style, or the correctness of what an age
 
 - `workflow-plan.yaml` in the project root for workflow metadata only (such as the workflow name).
 - Current canonical components under `.agents/agents/`, `.agents/skills/`, and `.agents/commands/`. These are the source of truth for current IDs and descriptions; the component lists in the plan may be stale after direct edits.
+- `evals.exclude` in `workflow-plan.yaml` for canonical routes that must not appear in generated cases.
 
 ## Steps
 
-1. Read the workflow name from `workflow-plan.yaml`. Build the current component list from canonical files: agents under `.agents/agents/`, skills in `.agents/skills/**/SKILL.md`, and commands under `.agents/commands/`. Use agent/command frontmatter `name` (or the filename when absent) as their ID. A skill's ID is the directory containing its `SKILL.md`; its frontmatter `name` is only a display name. Use current canonical descriptions, not the plan's component entries.
+1. Read the workflow name and `evals.exclude` from `workflow-plan.yaml`. Build the current component list from canonical files: agents under `.agents/agents/`, skills in `.agents/skills/**/SKILL.md`, and commands under `.agents/commands/`. Use agent/command frontmatter `name` (or the filename when absent) as their ID. A skill's ID is the directory containing its `SKILL.md`; its frontmatter `name` is only a display name. Use current canonical descriptions, not the plan's component entries. Do not include excluded routes in the catalog or generate cases that route to them.
 2. Find overlaps: pairs of agents or skills whose descriptions could both fit the same request.
 3. Write cases in these groups:
    - **Direct** (at least 2 per agent or skill): a request that clearly belongs to that component, phrased the way a user would type it.
@@ -67,4 +68,4 @@ The runner is the `awd-builder` CLI, installed on the user's machine. Run:
 awd-builder evals run [project-folder] --harness <harness>
 ```
 
-The project folder defaults to the current directory. `--harness` is required and must name a harness selected in `workflow-plan.yaml`; currently supported eval runtimes are OpenCode, Claude Code, and Codex. Each run writes `evals/results.json` and a reviewable Markdown summary at `evals/results.md`. Routing runs against the explicitly selected workflow harness; failure diagnosis uses the configured generator in an isolated temporary workspace. Run `awd-builder evals diagnose` to retry diagnosis from saved results without rerunning cases. Add `--no-analysis` to skip automatic diagnosis, `--dry-run` to print the routing prompts without calling an agent, or `--only <id>` to run one case.
+The project folder defaults to the current directory. `--harness` is required and must name a harness selected in `workflow-plan.yaml`; supported eval runtimes are OpenCode, Claude Code, Codex, and Antigravity. Each run writes `evals/results.json` and a reviewable Markdown summary at `evals/results.md`. When `evals.exclude` is configured, routing runs in a filtered temporary copy containing only eval-visible components. Failure diagnosis uses the configured generator in an isolated temporary workspace. Run `awd-builder evals diagnose` to retry diagnosis from saved results without rerunning cases. Add `--no-analysis` to skip automatic diagnosis, `--dry-run` to print the routing prompts without calling an agent, or `--only <id>` to run one case.

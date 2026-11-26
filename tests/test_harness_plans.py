@@ -4,7 +4,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.lib import WorkflowError, validate_plan, workflow_generator, workflow_harnesses  # noqa: E402
+from awd_builder.lib import (  # noqa: E402
+    WorkflowError,
+    validate_plan,
+    workflow_eval_exclusions,
+    workflow_generator,
+    workflow_harnesses,
+)
 
 
 class HarnessPlanTests(unittest.TestCase):
@@ -69,6 +75,31 @@ class HarnessPlanTests(unittest.TestCase):
 
         self.assertNotIn("antigravity", HARNESS_NAMES)
         self.assertIn("antigravity", WORKFLOW_HARNESS_NAMES)
+
+    def test_eval_exclusions_accept_canonical_route_ids(self):
+        plan = {
+            "name": "sample",
+            "generator": "codex",
+            "harnesses": ["codex"],
+            "evals": {"exclude": ["skill/spec-kit", "command/memory"]},
+        }
+        validate_plan(plan)
+        self.assertEqual(
+            workflow_eval_exclusions(plan),
+            ("skill/spec-kit", "command/memory"),
+        )
+
+    def test_eval_exclusions_reject_invalid_or_duplicate_routes(self):
+        base = {"name": "sample", "generator": "codex", "harnesses": ["codex"]}
+        for eval_settings in (
+            {"exclude": "skill/spec-kit"},
+            {"exclude": ["skills/spec-kit"]},
+            {"exclude": ["skill/Spec-Kit"]},
+            {"exclude": ["skill/spec-kit", "skill/spec-kit"]},
+            {"include": ["skill/spec-kit"]},
+        ):
+            with self.subTest(eval_settings=eval_settings), self.assertRaises(WorkflowError):
+                validate_plan({**base, "evals": eval_settings})
 
     def test_opencode_generator_model_uses_provider_model_format(self):
         plan = {

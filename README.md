@@ -106,7 +106,16 @@ python scripts/install.py
    awd-builder evals init
    ```
 
-   This uses the `eval-creator` skill in an isolated temporary workspace to write `evals/routing.yaml` from the current canonical files in `.agents/`, so direct edits to agents, skills, or commands are reflected without updating the component list in `workflow-plan.yaml`. Only canonical workflow context is copied; project harness configs and generated workflow agents are excluded. The validated file is copied back, and the temporary workspace is deleted. The plan still provides workflow metadata and generator settings. Use `--dry-run` to preview the prompt or `--force` to replace an existing eval file. Review and edit the generated cases as needed.
+   This uses the `eval-creator` skill in an isolated temporary workspace to write `evals/routing.yaml` from the current canonical files in `.agents/`, so direct edits to agents, skills, or commands are reflected without updating the component list in `workflow-plan.yaml`. To omit a non-workflow component, list its canonical route under `evals.exclude` in `workflow-plan.yaml`:
+
+   ```yaml
+   evals:
+     exclude:
+       - skill/spec-kit
+       - skill/eval-creator
+   ```
+
+   Exclusions apply to generated cases, route validation, and runtime routing. When exclusions are configured, evals run in a temporary copy containing only the included canonical components, so the selected harness cannot discover excluded workspace skills there. Harness-native workflow outputs are regenerated in that copy, but project-specific harness settings are not copied; the CLI's user-level settings apply. If you change exclusions after generating cases, rerun `awd-builder evals init --force` or edit `evals/routing.yaml`; cases targeting excluded routes will fail validation. For eval generation, only canonical workflow context is copied; project harness configs and generated workflow agents are excluded. The validated file is copied back, and the temporary workspace is deleted. The plan still provides workflow metadata and generator settings. Use `--dry-run` to preview the prompt or `--force` to replace an existing eval file. Review and edit the generated cases as needed.
 
 4. Run the routing evals against the harness you want to test:
 

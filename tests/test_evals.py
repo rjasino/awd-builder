@@ -230,6 +230,81 @@ class EvalResultTests(unittest.TestCase):
 
             self.assertEqual(cases[0]["expected"], "skill/triage")
 
+    def test_eval_exclusions_filter_inventory_and_expected_route_validation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            spec_kit_skill = target / ".agents/skills/spec-kit/SKILL.md"
+            spec_kit_skill.parent.mkdir(parents=True)
+            spec_kit_skill.write_text(
+                "---\nname: Spec Kit\ndescription: Scaffolds Spec Kit application workflows\n---\n\nUse Spec Kit.\n",
+                encoding="utf-8",
+            )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: opencode\n"
+                "harnesses: [opencode]\n"
+                "evals:\n"
+                "  exclude: [skill/spec-kit, skill/triage, command/review]\n",
+                encoding="utf-8",
+            )
+            plan = load_plan(target / "workflow-plan.yaml")
+            inventory = load_canonical_components(target, plan)
+            routes = {f"{item['kind']}/{item['name']}" for item in inventory}
+            self.assertEqual(routes, {"agent/planner"})
+
+            eval_path = target / "evals/routing.yaml"
+            eval_path.write_text(
+                "cases:\n"
+                "  - id: spec-kit\n"
+                "    prompt: Scaffold an application workflow\n"
+                "    expected: skill/spec-kit\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(WorkflowError, "missing or excluded"):
+                load_cases(eval_path, inventory)
+
+    def test_filtered_eval_workspace_omits_exclusions_but_keeps_required_authoring_skill(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            spec_kit_skill = target / ".agents/skills/spec-kit/SKILL.md"
+            spec_kit_skill.parent.mkdir(parents=True)
+            spec_kit_skill.write_text(
+                "---\nname: Spec Kit\ndescription: Spec Kit workflow\n---\n\nUse Spec Kit.\n",
+                encoding="utf-8",
+            )
+            eval_creator = target / ".agents/skills/eval-creator/SKILL.md"
+            eval_creator.parent.mkdir(parents=True)
+            eval_creator.write_text(
+                "---\nname: eval-creator\ndescription: Creates routing evals\n---\n\nCreate evals.\n",
+                encoding="utf-8",
+            )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: opencode\n"
+                "harnesses: [opencode]\n"
+                "evals:\n"
+                "  exclude: [skill/spec-kit, skill/eval-creator]\n",
+                encoding="utf-8",
+            )
+            plan = load_plan(target / "workflow-plan.yaml")
+
+            with tempfile.TemporaryDirectory() as workspace_dir:
+                workspace = Path(workspace_dir)
+                _populate_eval_workspace(
+                    target,
+                    workspace,
+                    plan,
+                    include_routes=("skill/eval-creator",),
+                )
+                skills = workspace / ".agents/skills"
+                self.assertTrue((skills / "triage/SKILL.md").is_file())
+                self.assertTrue((skills / "eval-creator/SKILL.md").is_file())
+                self.assertFalse((skills / "spec-kit/SKILL.md").exists())
+                plan_copy = load_plan(workspace / "workflow-plan.yaml")
+                self.assertEqual(plan_copy["evals"]["exclude"], ["skill/spec-kit", "skill/eval-creator"])
+
     def test_legacy_fallback_skill_expectations_normalize_to_canonical_routes(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
@@ -269,6 +344,98 @@ class EvalResultTests(unittest.TestCase):
                 self.assertTrue((copied_skills / "triage/SKILL.md").is_file())
                 self.assertFalse((copied_skills / "awd-command-review").exists())
                 self.assertFalse((copied_skills / "awd-agent-planner").exists())
+
+    def test_eval_init_catalog_and_workspace_honor_exclusions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: opencode\n"
+                "harnesses: [opencode]\n"
+                "evals:\n"
+                "  exclude: [skill/spec-kit]\n",
+                encoding="utf-8",
+            )
+            self.write_canonical_agent(target)
+            spec_kit_skill = target / ".agents/skills/spec-kit/SKILL.md"
+            spec_kit_skill.parent.mkdir(parents=True)
+            spec_kit_skill.write_text(
+                "---\nname: Spec Kit\ndescription: Spec Kit application scaffolding\n---\n\nUse Spec Kit.\n",
+                encoding="utf-8",
+            )
+            eval_creator = target / ".agents/skills/eval-creator/SKILL.md"
+            eval_creator.parent.mkdir(parents=True)
+            eval_creator.write_text(
+                "---\nname: eval-creator\ndescription: Creates routing evals\n---\n\nCreate evals.\n",
+                encoding="utf-8",
+            )
+            args = SimpleNamespace(
+                path=str(target),
+                plan="workflow-plan.yaml",
+                force=True,
+                timeout=30,
+                dry_run=False,
+            )
+
+            def generate(_tool, prompt, cwd, **_kwargs):
+                workspace = Path(cwd)
+                self.assertIn("- skill/spec-kit", prompt)
+                self.assertNotIn("skill/spec-kit: Spec Kit application scaffolding", prompt)
+                self.assertFalse((workspace / ".agents/skills/spec-kit/SKILL.md").exists())
+                self.assertTrue((workspace / ".agents/skills/eval-creator/SKILL.md").is_file())
+                evals_path = workspace / "evals/routing.yaml"
+                evals_path.parent.mkdir(parents=True)
+                evals_path.write_text(
+                    "cases:\n  - id: planner-direct-1\n    prompt: Plan this feature\n    expected: agent/planner\n",
+                    encoding="utf-8",
+                )
+                return 0, "generated", ""
+
+            with patch("awd_builder.evals.run_agent", side_effect=generate), redirect_stdout(StringIO()):
+                result = init(args)
+
+            self.assertEqual(result, 0)
+            self.assertIn("agent/planner", (target / "evals/routing.yaml").read_text(encoding="utf-8"))
+            self.assertNotIn("skill/spec-kit", (target / "evals/routing.yaml").read_text(encoding="utf-8"))
+
+    def test_eval_run_uses_filtered_temporary_workspace_when_exclusions_are_configured(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            spec_kit_skill = target / ".agents/skills/spec-kit/SKILL.md"
+            spec_kit_skill.parent.mkdir(parents=True)
+            spec_kit_skill.write_text(
+                "---\nname: Spec Kit\ndescription: Scaffolds Spec Kit workflows\n---\n\nUse Spec Kit.\n",
+                encoding="utf-8",
+            )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: opencode\n"
+                "harnesses: [opencode]\n"
+                "evals:\n"
+                "  exclude: [skill/spec-kit]\n",
+                encoding="utf-8",
+            )
+            observed = []
+
+            def evaluate(_harness, _prompt, cwd, **_kwargs):
+                workspace = Path(cwd)
+                observed.append(workspace)
+                self.assertNotEqual(workspace.resolve(), target.resolve())
+                self.assertTrue((workspace / ".agents/skills/triage/SKILL.md").is_file())
+                self.assertFalse((workspace / ".agents/skills/spec-kit/SKILL.md").exists())
+                self.assertTrue((workspace / ".opencode/agents/planner.md").is_file())
+                return (0, "ROUTE: agent/planner\n", "") if len(observed) == 1 else (0, "ROUTE: none\n", "")
+
+            with patch("awd_builder.evals.validate_eval_harness_installed", return_value="opencode"), \
+                    patch("awd_builder.evals.run_agent", side_effect=evaluate), \
+                    redirect_stdout(StringIO()):
+                result = run(self.make_args(target, no_analysis=True))
+
+            self.assertEqual(result, 0)
+            self.assertEqual(len(observed), 2)
+            payload = json.loads((target / DEFAULT_RESULTS_FILE).read_text(encoding="utf-8"))
+            self.assertEqual(payload["eval_exclusions"], ["skill/spec-kit"])
 
     def test_codex_fallback_skill_route_is_normalized_to_canonical_command(self):
         with tempfile.TemporaryDirectory() as temp:

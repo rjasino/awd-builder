@@ -21,10 +21,15 @@ harnesses:
   # - antigravity
 
 # Model accepted by the selected generator, used for authored files and eval
-# generation/analysis. Routing
-# eval runs use the selected harness's configured model. This is not copied
-# into generated agents. Leave it out to use the generator's default model.
+# generation/analysis. Routing evals use the selected harness's configured
+# model. This is not copied into generated agents. Leave it out to use the
+# generator's default model.
 model: sonnet
+
+# Canonical routes to leave out of routing eval generation and runs.
+# Use agent/<id>, skill/<id>, or command/<id>; for example, skill/spec-kit.
+evals:
+  exclude: []
 
 # Folders to create in the project, relative to its root.
 folders:
