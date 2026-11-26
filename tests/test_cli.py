@@ -61,6 +61,8 @@ class CliDefaultTargetTests(unittest.TestCase):
             build_parser().parse_args(["evals", "run"])
         args = build_parser().parse_args(["evals", "run", "--harness", "codex"])
         self.assertEqual(args.harness, "codex")
+        args = build_parser().parse_args(["evals", "run", "--harness", "antigravity"])
+        self.assertEqual(args.harness, "antigravity")
 
     def test_evals_diagnose_is_not_rewritten_as_legacy_run(self):
         captured = []

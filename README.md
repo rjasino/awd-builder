@@ -45,11 +45,22 @@ python scripts/install.py
    awd-builder scaffold init
    ```
 
-   Edit `<project>/workflow-plan.yaml`. Set `generator` to `claude-code` or `opencode` (the CLI that authors canonical files), choose one or more output `harnesses`, and list the folders, agents, skills, and commands you want. Supported output harnesses are `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, and `cursor`. Existing plans using the old `tool` field remain valid and map that tool as both generator and single output harness.
+   Edit `<project>/workflow-plan.yaml`. Set `generator` to `claude-code`, `opencode`, `codex`, or `antigravity` (the latter runs the `agy` CLI), choose one or more output `harnesses`, and list the folders, agents, skills, and commands you want. Supported workflow harnesses are `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, `cursor`, and `antigravity`. Existing plans using the old `tool` field remain valid and map that tool as both generator and single output harness.
 
-   Set `model` to the model name your generator accepts, for example `sonnet` for Claude Code or `opencode-go/claude-haiku-5-5` for OpenCode. It is used for scaffolding, canonical-file enhancement, eval generation, and failure diagnosis; routing tests use the explicitly selected workflow harness's configured model. It is not copied into generated agents. To choose an agent's model, set `model` on that entry under `agents`. For an OpenCode target, use `provider/model` with an optional `#variant`. Leave the top-level model out to use the generator's default.
+   The top-level `model` is selected for the **generator**, not by the output `harnesses`. It is used for scaffolding, canonical-file enhancement, eval generation, and failure diagnosis; leave it out to use the generator's configured default.
 
-   When OpenCode is the generator, `awd-builder` explicitly runs its built-in `build` agent for scaffolding, canonical enhancement, eval generation, and diagnosis. Routing tests run against the harness explicitly passed with `--harness`, using that harness's configured agent/model.
+   | `generator` | Model value |
+   | --- | --- |
+   | `claude-code` | A model name or alias accepted by Claude Code, such as `sonnet`. |
+   | `opencode` | `provider/model`, optionally with `#variant` (for example, `opencode-go/claude-haiku-5-5#high`). Run `opencode models` to see available models. |
+   | `codex` | A model identifier accepted by the Codex CLI and your account configuration. |
+   | `antigravity` | A model listed by `agy models`. |
+
+   This top-level setting is **not copied into generated agents**. To set an agent's model, add `model` to that agent under `agents`; the value must match the target harness format. For OpenCode, use `provider/model` with an optional `#variant`; for Antigravity, use `inherit`, `flash`, or `pro`. If targeting multiple harnesses, choose a value accepted by all of them or omit the agent-level setting to use each harness's default.
+
+   Routing evals are separate: `awd-builder evals run --harness <name>` uses the explicitly selected harness's configured model, not the top-level generator model.
+
+   When OpenCode is the generator, `awd-builder` explicitly runs its built-in `build` agent for scaffolding, canonical enhancement, eval generation, and diagnosis. Codex authoring runs with workspace-write sandboxing; routing evaluations use a read-only sandbox. Antigravity authoring uses `agy -p`; its native agents and skills are discovered directly from `.agents/`. Routing tests run against the harness explicitly passed with `--harness`, using that harness's configured agent/model.
 
 2. Preview, then scaffold:
 
@@ -58,7 +69,7 @@ python scripts/install.py
    awd-builder scaffold run <project>
    ```
 
-   The scaffold creates canonical agents, skills, and commands under `.agents/`, asks the selected generator to author missing components, then syncs them to each selected harness. It also installs the generator helpers `skill-creator` and `command-creator` with `npx skills`. Skills use the Agent Skills format in `.agents/skills`; Claude Code and Cursor receive native skill copies because they do not discover that shared directory. Each authoring call costs tokens, so use `--dry-run` first.
+   The scaffold creates canonical agents, skills, and commands under `.agents/`, asks the selected generator to author missing components, then syncs them to each selected harness. It also installs the generator helpers `skill-creator` and `command-creator` with `npx skills`. Skills use the Agent Skills format in `.agents/skills`; Claude Code and Cursor receive native skill copies because they do not discover that shared directory. Antigravity reads canonical agents and skills directly; commands are exported as `awd-command-*` skills, with a warning to review `$ARGUMENTS` usage. Each authoring call costs tokens, so use `--dry-run` first.
 
    Canonical source files live in `.agents/agents`, `.agents/skills`, and `.agents/commands`. Use `awd-builder sync` to re-sync after editing canonical files; the project path is optional and defaults to the current directory. Synced outputs are tracked in `.awd-builder/sync-manifest.json`; conflicts with untracked or locally modified target files stop the sync. Review before using `awd-builder sync --force`, which overwrites those files. Sync does not delete stale outputs when a component or harness is removed from the plan.
 
@@ -105,7 +116,7 @@ python scripts/install.py
    awd-builder evals run --harness codex
    ```
 
-   `--harness` is required; choose a harness listed in `workflow-plan.yaml`. Supported eval runtimes are OpenCode, Claude Code, and Codex. The generator remains the authoring CLI used by `evals init` and failure analysis; it does not select the eval runtime. Before a real run, `awd-builder` checks that the selected harness CLI is on `PATH`; dry-runs do not require it. This check confirms the executable is present, not that it is authenticated. OpenCode uses the project's configured default agent, not `build`; Codex runs non-interactively in a read-only sandbox. Codex command fallbacks such as `awd-command-review` are treated as aliases for their canonical `command/review` route, not as separate skills. Older eval cases that expect generated fallback IDs are normalized to canonical routes when loaded; rerun `awd-builder evals init --force` to refresh the file itself. Each run saves a JSON report to `evals/results.json` and a Markdown summary to `evals/results.md`. The JSON includes per-case expected and actual routes, pass status, agent output, and a snapshot of canonical component IDs, descriptions, paths, and hashes. On failures, the configured generator analyzes the saved results in an isolated temporary workspace. Use `--output <path>` or `--summary <path>` to choose project-relative output paths, `--no-analysis` to skip diagnosis, `--dry-run` to preview prompts, or `--only <id>` to run one case. The previous `awd-builder evals <project>` alias remains supported, but it also requires `--harness`.
+   `--harness` is required; choose a harness listed in `workflow-plan.yaml`. Supported eval runtimes are OpenCode, Claude Code, Codex, and Antigravity (`agy`). The generator remains the authoring CLI used by `evals init` and failure analysis; it does not select the eval runtime. Before a real run, `awd-builder` checks that the selected harness CLI is on `PATH`; dry-runs do not require it. This check confirms the executable is present, not that it is authenticated or trusted. OpenCode uses the project's configured default agent, not `build`; Codex runs non-interactively in a read-only sandbox; Antigravity runs in plan mode and reads its JSON response. Codex and Antigravity command fallbacks such as `awd-command-review` are treated as aliases for their canonical `command/review` route, not as separate skills. Older eval cases that expect generated fallback IDs are normalized to canonical routes when loaded; rerun `awd-builder evals init --force` to refresh the file itself. Each run saves a JSON report to `evals/results.json` and a Markdown summary to `evals/results.md`. The JSON includes per-case expected and actual routes, pass status, agent output, and a snapshot of canonical component IDs, descriptions, paths, and hashes. On failures, the configured generator analyzes the saved results in an isolated temporary workspace. Use `--output <path>` or `--summary <path>` to choose project-relative output paths, `--no-analysis` to skip diagnosis, `--dry-run` to preview prompts, or `--only <id>` to run one case. The previous `awd-builder evals <project>` alias remains supported, but it also requires `--harness`.
 
 ## Application projects (Spec Kit)
 

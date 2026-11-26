@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -19,6 +20,7 @@ class RunAgentTests(unittest.TestCase):
             ("opencode", "opencode"),
             ("claude-code", "claude"),
             ("codex", "codex"),
+            ("antigravity", "agy"),
         ):
             with self.subTest(harness=harness), patch(
                 "awd_builder.lib.find_executable", return_value=cli
@@ -72,6 +74,74 @@ class RunAgentTests(unittest.TestCase):
         self.assertEqual(args[:4], ["opencode", "run", "--agent", "build"])
         self.assertIn("--auto", args)
         self.assertIn("--model", args)
+
+    def test_codex_generator_uses_workspace_write_sandbox_and_stdin_prompt(self):
+        prompt = "Write the canonical workflow file."
+        cwd = Path.cwd()
+        with patch("awd_builder.lib.find_executable", return_value="codex"), \
+                patch("awd_builder.lib._run", return_value=(0, "done", "")) as run:
+            result = run_agent(
+                "codex",
+                prompt,
+                cwd,
+                write=True,
+                timeout=30,
+                model="gpt-example",
+            )
+
+        self.assertEqual(result, (0, "done", ""))
+        args, actual_cwd, stdin_options, timeout = run.call_args[0]
+        self.assertEqual(args[:3], ["codex", "exec", "--sandbox"])
+        self.assertIn("workspace-write", args)
+        self.assertIn("--skip-git-repo-check", args)
+        self.assertIn("--ephemeral", args)
+        self.assertEqual(args[-1], "-")
+        self.assertEqual(actual_cwd, cwd)
+        self.assertEqual(stdin_options, {"input": prompt})
+        self.assertEqual(timeout, 30)
+
+    def test_antigravity_generator_uses_json_output_and_extracts_response(self):
+        response = {"status": "SUCCESS", "response": "done"}
+        with patch("awd_builder.lib.find_executable", return_value="agy"), \
+                patch(
+                    "awd_builder.lib._run",
+                    return_value=(0, json.dumps(response), ""),
+                ) as run:
+            result = run_agent(
+                "antigravity",
+                "Write the canonical workflow file.",
+                Path.cwd(),
+                write=True,
+                timeout=30,
+                model="gemini-example",
+            )
+
+        self.assertEqual(result, (0, "done", ""))
+        args = run.call_args[0][0]
+        self.assertEqual(args[:2], ["agy", "-p"])
+        self.assertIn("--output-format", args)
+        self.assertIn("json", args)
+        self.assertIn("--mode", args)
+        self.assertIn("accept-edits", args)
+        self.assertIn("--model", args)
+        self.assertIn("gemini-example", args)
+
+    def test_antigravity_read_only_run_uses_plan_mode_and_surfaces_json_errors(self):
+        with patch("awd_builder.lib.find_executable", return_value="agy"), \
+                patch(
+                    "awd_builder.lib._run",
+                    return_value=(0, json.dumps({"status": "ERROR", "error": "not trusted"}), ""),
+                ):
+            result = run_agent(
+                "antigravity",
+                "Choose a route.",
+                Path.cwd(),
+                write=False,
+                timeout=30,
+                agent=None,
+            )
+
+        self.assertEqual(result, (1, "", "not trusted"))
 
     def test_claude_code_invocation_is_unchanged(self):
         with patch("awd_builder.lib.find_executable", return_value="claude"), \

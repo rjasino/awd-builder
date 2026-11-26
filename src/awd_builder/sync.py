@@ -319,21 +319,36 @@ def build_outputs(target, harnesses):
     skills_dir = target / CANONICAL_SKILLS
     fallback_skills = {}
     for harness in harnesses:
-        for source in sorted((target / CANONICAL_AGENTS).glob("*.md")):
-            overrides = _agent_overrides(target, harness, source)
-            destination, content = _agent_output(harness, source, overrides)
-            outputs[destination] = content.encode("utf-8")
-            if harness == "pi":
-                warnings.append(
-                    f"{harness}: agent '{source.stem}' exported as a skill fallback; isolated subagent/model behavior is not preserved"
-                )
-                fallback_skills[destination.relative_to(CANONICAL_SKILLS)] = content.encode("utf-8")
+        if harness == "antigravity":
+            warnings.append(
+                "antigravity: canonical .agents/agents and .agents/skills are native; no copies created"
+            )
+        else:
+            for source in sorted((target / CANONICAL_AGENTS).glob("*.md")):
+                overrides = _agent_overrides(target, harness, source)
+                destination, content = _agent_output(harness, source, overrides)
+                outputs[destination] = content.encode("utf-8")
+                if harness == "pi":
+                    warnings.append(
+                        f"{harness}: agent '{source.stem}' exported as a skill fallback; isolated subagent/model behavior is not preserved"
+                    )
+                    fallback_skills[destination.relative_to(CANONICAL_SKILLS)] = content.encode("utf-8")
 
         for source in sorted((target / CANONICAL_COMMANDS).glob("*.md")):
             destination, content = _command_output(harness, source)
             outputs[destination] = content.encode("utf-8")
             if harness == "codex":
                 warnings.append(f"{harness}: command '{source.stem}' exported as a skill fallback")
+            elif harness == "antigravity":
+                warnings.append(
+                    f"{harness}: command '{source.stem}' exported as a skill fallback; "
+                    f"invoke it as /awd-command-{source.stem}"
+                )
+                if "$ARGUMENTS" in content:
+                    warnings.append(
+                        f"{harness}: review $ARGUMENTS in skill fallback '{source.stem}'; "
+                        "Antigravity does not document command-style placeholder expansion"
+                    )
             elif harness == "pi":
                 warnings.append(f"{harness}: command '{source.stem}' exported as a prompt template")
                 if "$ARGUMENTS" in content:

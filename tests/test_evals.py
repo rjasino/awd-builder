@@ -18,6 +18,7 @@ from awd_builder.evals import (  # noqa: E402
     load_cases,
     load_canonical_components,
     resolve_eval_harness,
+    run_eval_harness,
     run,
     save_results,
     _populate_eval_workspace,
@@ -302,6 +303,54 @@ class EvalResultTests(unittest.TestCase):
             self.assertEqual(payload["results"][0]["actual"], "command/review")
             self.assertTrue(payload["results"][0]["passed"])
 
+    def test_antigravity_fallback_skill_route_is_normalized_to_canonical_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\ngenerator: codex\nharnesses: [antigravity]\n",
+                encoding="utf-8",
+            )
+            (target / "evals/routing.yaml").write_text(
+                "cases:\n"
+                "  - id: review-command\n"
+                "    prompt: /review the changed files\n"
+                "    expected: command/review\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["antigravity"])
+
+            with patch(
+                "awd_builder.evals.validate_eval_harness_installed",
+                return_value="agy",
+            ) as validate, patch(
+                "awd_builder.evals.run_agent",
+                return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
+            ) as agent, redirect_stdout(StringIO()):
+                result = run(self.make_args(target, harness="antigravity", no_analysis=True))
+
+            self.assertEqual(result, 0)
+            validate.assert_called_once_with("antigravity")
+            agent.assert_called_once()
+            self.assertFalse(agent.call_args[1]["write"])
+            payload = json.loads((target / DEFAULT_RESULTS_FILE).read_text(encoding="utf-8"))
+            self.assertEqual(payload["eval_harness"], "antigravity")
+            self.assertEqual(payload["results"][0]["actual"], "command/review")
+            self.assertTrue(payload["results"][0]["passed"])
+
+    def test_antigravity_eval_dispatches_to_non_writing_runner(self):
+        with patch(
+            "awd_builder.evals.run_agent",
+            return_value=(0, "ROUTE: agent/planner", ""),
+        ) as agent:
+            result = run_eval_harness("antigravity", "prompt", Path.cwd(), timeout=30)
+
+        self.assertEqual(result, (0, "ROUTE: agent/planner", ""))
+        self.assertEqual(agent.call_args[0][0], "antigravity")
+        self.assertFalse(agent.call_args[1]["write"])
+        self.assertIsNone(agent.call_args[1]["agent"])
+
     def test_opencode_route_to_codex_command_fallback_normalizes_to_canonical_command(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
@@ -339,6 +388,8 @@ class EvalResultTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkflowError, "not selected"):
             resolve_eval_harness(plan, "opencode")
         self.assertEqual(resolve_eval_harness(plan, "codex"), "codex")
+        plan["harnesses"] = ["antigravity"]
+        self.assertEqual(resolve_eval_harness(plan, "antigravity"), "antigravity")
 
     def test_failure_analysis_can_be_disabled(self):
         with tempfile.TemporaryDirectory() as temp:

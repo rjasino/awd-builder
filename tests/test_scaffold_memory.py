@@ -225,6 +225,44 @@ class MemoryScaffoldTests(unittest.TestCase):
                 }[kind]
                 self.assertTrue((target / rel_path).read_text(encoding="utf-8").endswith("generated\n"))
 
+    def test_scaffold_dispatches_to_codex_and_antigravity_generators(self):
+        for generator in ("codex", "antigravity"):
+            with self.subTest(generator=generator), tempfile.TemporaryDirectory() as temp:
+                target = Path(temp)
+                skills_dir = target / CANONICAL_SKILLS
+                for helper in ("skill-creator", "command-creator"):
+                    (skills_dir / helper).mkdir(parents=True)
+                plan = {
+                    "name": "sample",
+                    "generator": generator,
+                    "harnesses": [generator],
+                    "agents": [{"name": "planner", "description": "Plans work."}],
+                }
+
+                def generate_component(tool_name, prompt, cwd, **_kwargs):
+                    rel_path = next(
+                        line[len("Write exactly one file: "):]
+                        for line in prompt.splitlines()
+                        if line.startswith("Write exactly one file: ")
+                    )
+                    destination = Path(cwd) / rel_path
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_text(
+                        "---\nname: planner\ndescription: Plans work.\n---\n\nPlan work.\n",
+                        encoding="utf-8",
+                    )
+                    self.assertEqual(tool_name, generator)
+                    return 0, "", ""
+
+                with patch("awd_builder.scaffold.run_agent", side_effect=generate_component) as agent, \
+                        patch("awd_builder.scaffold.sync_workflow") as sync, \
+                        redirect_stdout(StringIO()):
+                    scaffold(plan, target, dry_run=False)
+
+                agent.assert_called_once()
+                sync.assert_called_once_with(target, [generator])
+                self.assertTrue((target / CANONICAL_AGENTS / "planner.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

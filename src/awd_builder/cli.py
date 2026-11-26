@@ -10,8 +10,8 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="awd-builder",
         description=(
-            "Scaffold and enhance canonical agent workflows, then sync them to OpenCode, Claude Code, Codex, "
-            "GitHub Copilot, Pi, or Cursor; run routing evals and scaffold Spec Kit applications."
+            "Scaffold and enhance canonical agent workflows with Claude Code, OpenCode, Codex, or Antigravity, "
+            "then sync them to supported workflow harnesses; run routing evals and scaffold Spec Kit applications."
         ),
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")

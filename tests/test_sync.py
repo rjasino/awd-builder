@@ -64,6 +64,30 @@ class SyncTests(unittest.TestCase):
             self.assertIn('developer_instructions = "Plan work carefully.\\n"', codex_agent)
             self.assertIn("Review $ARGUMENTS.", (target / ".github/prompts/review.prompt.md").read_text(encoding="utf-8"))
 
+    def test_antigravity_uses_canonical_agents_and_skills_and_exports_commands_as_skills(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+
+            with redirect_stdout(StringIO()) as output:
+                sync_workflow(target, ["antigravity"])
+
+            command_skill = target / ".agents/skills/awd-command-review/SKILL.md"
+            self.assertTrue(command_skill.is_file())
+            self.assertIn("name: \"awd-command-review\"", command_skill.read_text(encoding="utf-8"))
+            self.assertIn("Review $ARGUMENTS.", command_skill.read_text(encoding="utf-8"))
+            self.assertFalse((target / ".agents/skills/awd-agent-planner").exists())
+            self.assertFalse((target / ".antigravity/agents").exists())
+            self.assertTrue((target / ".agents/agents/planner.md").is_file())
+            self.assertTrue((target / ".agents/skills/workflow-memory/SKILL.md").is_file())
+            self.assertIn("canonical .agents/agents and .agents/skills are native", output.getvalue())
+            self.assertIn("does not document command-style placeholder expansion", output.getvalue())
+
+            manifest = json.loads(
+                (target / ".awd-builder/sync-manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(set(manifest["files"]), {".agents/skills/awd-command-review/SKILL.md"})
+
     def test_sync_is_repeatable_and_refuses_to_overwrite_unmanaged_files(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)

@@ -111,6 +111,14 @@ class AppScaffoldIdempotencyTests(unittest.TestCase):
         validate_app_plan(plan)
         self.assertEqual(app_integration_keys(plan), ["claude", "codex", "copilot", "cursor-agent"])
 
+    def test_antigravity_is_not_added_as_a_spec_kit_app_integration(self):
+        with self.assertRaisesRegex(WorkflowError, "unsupported harness.*antigravity"):
+            validate_app_plan({
+                "name": "sample",
+                "harnesses": ["antigravity"],
+                "extensions": [],
+            })
+
     def test_new_project_initializes_first_harness_and_installs_the_rest(self):
         (self.target / ".specify").rmdir()
         with patch("awd_builder.app.shutil.which", return_value="specify"), \

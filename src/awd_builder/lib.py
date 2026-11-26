@@ -1,5 +1,6 @@
 """Shared helpers for the awd-builder commands."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -46,7 +47,25 @@ TOOLS = {
         "commands_dir": ".opencode/commands",
         "skills_dir": ".opencode/skills",
     },
+    "codex": {
+        "label": "Codex",
+        "cli": "codex",
+        "skills_agent": "codex",
+        "agents_dir": CANONICAL_AGENTS.as_posix(),
+        "commands_dir": CANONICAL_COMMANDS.as_posix(),
+        "skills_dir": CANONICAL_SKILLS.as_posix(),
+    },
+    "antigravity": {
+        "label": "Google Antigravity",
+        "cli": "agy",
+        "skills_agent": "antigravity",
+        "agents_dir": CANONICAL_AGENTS.as_posix(),
+        "commands_dir": CANONICAL_COMMANDS.as_posix(),
+        "skills_dir": CANONICAL_SKILLS.as_posix(),
+    },
 }
+# Keep HARNESS_NAMES as the Spec Kit/app integration set. Workflow plans have
+# their own targets because Antigravity is not a Spec Kit integration.
 HARNESS_NAMES = (
     "opencode",
     "claude-code",
@@ -55,8 +74,10 @@ HARNESS_NAMES = (
     "pi",
     "cursor",
 )
+WORKFLOW_HARNESS_NAMES = (*HARNESS_NAMES, "antigravity")
 GENERATOR_NAMES = tuple(TOOLS)
-EVAL_HARNESS_NAMES = ("opencode", "claude-code", "codex")
+EVAL_HARNESS_NAMES = ("opencode", "claude-code", "codex", "antigravity")
+ANTIGRAVITY_AGENT_MODELS = ("inherit", "flash", "pro")
 
 
 class WorkflowError(Exception):
@@ -125,10 +146,14 @@ def validate_plan(plan):
                 if kind != "agents":
                     raise WorkflowError(f"'model' is only supported on agents, not on '{name}' in '{kind}'")
                 where = f"'model' of agent '{name}'"
+                check_model(item["model"], where)
                 if "opencode" in harnesses:
                     check_opencode_model(item["model"], where)
-                else:
-                    check_model(item["model"], where)
+                if "antigravity" in harnesses and item["model"] not in ANTIGRAVITY_AGENT_MODELS:
+                    raise WorkflowError(
+                        f"{where} must be one of: {', '.join(ANTIGRAVITY_AGENT_MODELS)} "
+                        "when targeting Antigravity"
+                    )
 
 
 def check_folders(folders):
@@ -165,12 +190,15 @@ def workflow_harnesses(plan):
     harnesses = plan.get("harnesses")
     if harnesses is None:
         tool = plan.get("tool")
-        return [tool] if tool in HARNESS_NAMES else []
+        return [tool] if tool in WORKFLOW_HARNESS_NAMES else []
     if not isinstance(harnesses, list):
         raise WorkflowError("'harnesses' must be a list")
-    invalid = [name for name in harnesses if name not in HARNESS_NAMES]
+    invalid = [name for name in harnesses if name not in WORKFLOW_HARNESS_NAMES]
     if invalid:
-        raise WorkflowError(f"unsupported harness(es): {', '.join(map(str, invalid))}; choose from: {', '.join(HARNESS_NAMES)}")
+        raise WorkflowError(
+            f"unsupported harness(es): {', '.join(map(str, invalid))}; "
+            f"choose from: {', '.join(WORKFLOW_HARNESS_NAMES)}"
+        )
     if len(set(harnesses)) != len(harnesses):
         raise WorkflowError("'harnesses' must not contain duplicates")
     return harnesses
@@ -235,6 +263,47 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
     if tool_name == "claude-code":
         args = [exe, "-p", "--permission-mode", "acceptEdits" if write else "plan", *model_args]
         return _run(args, cwd, {"input": prompt}, timeout)
+
+    if tool_name == "codex":
+        args = [
+            exe,
+            "exec",
+            "--sandbox",
+            "workspace-write" if write else "read-only",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            *model_args,
+            "-",
+        ]
+        return _run(args, cwd, {"input": prompt}, timeout)
+
+    if tool_name == "antigravity":
+        args = [
+            exe,
+            "-p",
+            prompt,
+            "--output-format",
+            "json",
+            "--mode",
+            "accept-edits" if write else "plan",
+            *model_args,
+        ]
+        code, stdout, stderr = _run(args, cwd, {"stdin": subprocess.DEVNULL}, timeout)
+        if code != 0:
+            return code, stdout, stderr
+        try:
+            payload = json.loads(stdout)
+        except (TypeError, json.JSONDecodeError):
+            return 1, "", stderr or "Antigravity returned invalid JSON output"
+        if not isinstance(payload, dict):
+            return 1, "", stderr or "Antigravity returned an invalid JSON response"
+        if payload.get("status") != "SUCCESS":
+            detail = payload.get("error") or f"Antigravity finished with status {payload.get('status', 'unknown')}"
+            return 1, "", "\n".join(part for part in (stderr, str(detail)) if part)
+        response = payload.get("response")
+        if not isinstance(response, str):
+            return 1, "", stderr or "Antigravity returned no response text"
+        return code, response, stderr
 
     with tempfile.TemporaryDirectory() as temp_dir:
         prompt_file = Path(temp_dir) / "prompt.md"

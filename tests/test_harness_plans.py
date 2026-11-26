@@ -12,7 +12,15 @@ class HarnessPlanTests(unittest.TestCase):
         plan = {
             "name": "sample",
             "generator": "opencode",
-            "harnesses": ["opencode", "claude-code", "codex", "github-copilot", "pi", "cursor"],
+            "harnesses": [
+                "opencode",
+                "claude-code",
+                "codex",
+                "github-copilot",
+                "pi",
+                "cursor",
+                "antigravity",
+            ],
             "agents": [],
             "skills": [],
             "commands": [],
@@ -32,13 +40,35 @@ class HarnessPlanTests(unittest.TestCase):
             with self.subTest(harnesses=harnesses), self.assertRaises(WorkflowError):
                 validate_plan({"name": "invalid", "generator": "claude-code", "harnesses": harnesses})
 
-    def test_codex_is_a_sync_harness_not_a_generator(self):
-        with self.assertRaisesRegex(WorkflowError, "'generator' must be one of"):
-            validate_plan({
-                "name": "sample",
-                "generator": "codex",
-                "harnesses": ["codex"],
-            })
+    def test_codex_and_antigravity_are_supported_generators(self):
+        for generator in ("codex", "antigravity"):
+            with self.subTest(generator=generator):
+                plan = {
+                    "name": "sample",
+                    "generator": generator,
+                    "harnesses": ["codex", "antigravity"],
+                    "model": "gemini-example" if generator == "antigravity" else "gpt-example",
+                }
+                validate_plan(plan)
+                self.assertEqual(workflow_generator(plan), generator)
+
+    def test_antigravity_agent_model_uses_supported_tiers(self):
+        plan = {
+            "name": "sample",
+            "generator": "codex",
+            "harnesses": ["antigravity"],
+            "agents": [{"name": "planner", "description": "Plans work", "model": "gpt-model"}],
+        }
+        with self.assertRaisesRegex(WorkflowError, "inherit, flash, pro"):
+            validate_plan(plan)
+        plan["agents"][0]["model"] = "pro"
+        validate_plan(plan)
+
+    def test_app_harness_names_remain_separate_from_workflow_harnesses(self):
+        from awd_builder.lib import HARNESS_NAMES, WORKFLOW_HARNESS_NAMES
+
+        self.assertNotIn("antigravity", HARNESS_NAMES)
+        self.assertIn("antigravity", WORKFLOW_HARNESS_NAMES)
 
     def test_opencode_generator_model_uses_provider_model_format(self):
         plan = {
