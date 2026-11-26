@@ -305,6 +305,54 @@ class EvalResultTests(unittest.TestCase):
                 plan_copy = load_plan(workspace / "workflow-plan.yaml")
                 self.assertEqual(plan_copy["evals"]["exclude"], ["skill/spec-kit", "skill/eval-creator"])
 
+    def test_eval_exclusions_support_wildcards_in_catalog_and_workspace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            for skill_name, desc in (
+                ("speckit-specify", "Spec Kit specify"),
+                ("speckit-plan", "Spec Kit plan"),
+                ("awd-custom", "AWD helper"),
+            ):
+                skill_file = target / f".agents/skills/{skill_name}/SKILL.md"
+                skill_file.parent.mkdir(parents=True)
+                skill_file.write_text(
+                    f"---\nname: {skill_name}\ndescription: {desc}\n---\n\nBody.\n",
+                    encoding="utf-8",
+                )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: opencode\n"
+                "harnesses: [opencode]\n"
+                "evals:\n"
+                "  exclude: [skill/speckit-*, skill/awd-*]\n",
+                encoding="utf-8",
+            )
+            plan = load_plan(target / "workflow-plan.yaml")
+            inventory = load_canonical_components(target, plan)
+            routes = {f"{item['kind']}/{item['name']}" for item in inventory}
+            self.assertEqual(routes, {"agent/planner", "skill/triage", "command/review"})
+
+            with tempfile.TemporaryDirectory() as workspace_dir:
+                workspace = Path(workspace_dir)
+                _populate_eval_workspace(target, workspace, plan)
+                skills = workspace / ".agents/skills"
+                self.assertTrue((skills / "triage/SKILL.md").is_file())
+                self.assertFalse((skills / "speckit-specify/SKILL.md").exists())
+                self.assertFalse((skills / "speckit-plan/SKILL.md").exists())
+                self.assertFalse((skills / "awd-custom/SKILL.md").exists())
+
+            eval_path = target / "evals/routing.yaml"
+            eval_path.write_text(
+                "cases:\n"
+                "  - id: speckit-specify-direct-1\n"
+                "    prompt: Specify a feature\n"
+                "    expected: skill/speckit-specify\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(WorkflowError, "missing or excluded"):
+                load_cases(eval_path, inventory)
+
     def test_legacy_fallback_skill_expectations_normalize_to_canonical_routes(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)

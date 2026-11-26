@@ -26,8 +26,8 @@ harnesses:
 # generator's default model.
 model: sonnet
 
-# Canonical routes to leave out of routing eval generation and runs.
-# Use agent/<id>, skill/<id>, or command/<id>; for example, skill/spec-kit.
+# Canonical routes or wildcard patterns to leave out of routing eval generation and runs.
+# Use agent/<pattern>, skill/<pattern>, or command/<pattern>; for example, skill/speckit-*.
 evals:
   exclude: []
 

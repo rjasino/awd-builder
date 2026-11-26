@@ -106,12 +106,14 @@ python scripts/install.py
    awd-builder evals init
    ```
 
-   This uses the `eval-creator` skill in an isolated temporary workspace to write `evals/routing.yaml` from the current canonical files in `.agents/`, so direct edits to agents, skills, or commands are reflected without updating the component list in `workflow-plan.yaml`. To omit a non-workflow component, list its canonical route under `evals.exclude` in `workflow-plan.yaml`:
+   This uses the `eval-creator` skill in an isolated temporary workspace to write `evals/routing.yaml` from the current canonical files in `.agents/`, so direct edits to agents, skills, or commands are reflected without updating the component list in `workflow-plan.yaml`. To omit non-workflow components, list their canonical routes (or `*` / `?` wildcard patterns) under `evals.exclude` in `workflow-plan.yaml`:
 
    ```yaml
    evals:
      exclude:
        - skill/spec-kit
+       - skill/speckit-*
+       - skill/awd-*
        - skill/eval-creator
    ```
 

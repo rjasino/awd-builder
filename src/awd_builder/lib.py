@@ -5,13 +5,14 @@ import re
 import shutil
 import subprocess
 import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import yaml
 
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 OPENCODE_MODEL_PATTERN = re.compile(r"^[^\s#/]+/[^\s#]+(?:#[^\s#]+)?$")
-EVAL_ROUTE_PATTERN = re.compile(r"^(agent|skill|command)/[a-z0-9]+(?:-[a-z0-9]+)*$")
+EVAL_ROUTE_PATTERN = re.compile(r"^(agent|skill|command)/(?:[a-z0-9*?]+(?:-[a-z0-9*?]+)*)$")
 PLAN_FILE = "workflow-plan.yaml"
 APP_PLAN_FILE = "app-workflow-plan.yaml"
 EVAL_FILE = "evals/routing.yaml"
@@ -205,13 +206,20 @@ def workflow_eval_exclusions(plan):
     invalid = [route for route in exclusions if not EVAL_ROUTE_PATTERN.fullmatch(route)]
     if invalid:
         raise WorkflowError(
-            "'evals.exclude' routes must use agent/<kebab-case-id>, "
-            "skill/<kebab-case-id>, or command/<kebab-case-id>; "
+            "'evals.exclude' routes must use agent/<pattern>, "
+            "skill/<pattern>, or command/<pattern> with lowercase kebab-case or * / ? wildcards; "
             f"invalid: {', '.join(map(str, invalid))}"
         )
     if len(set(exclusions)) != len(exclusions):
         raise WorkflowError("'evals.exclude' must not contain duplicate routes")
     return tuple(exclusions)
+
+
+def is_eval_route_excluded(route, exclusions, *, include_routes=()):
+    """Return True when a canonical route matches an exclusion pattern and is not explicitly included."""
+    if route in include_routes:
+        return False
+    return any(fnmatchcase(route, pattern) for pattern in exclusions)
 
 
 def components(plan):

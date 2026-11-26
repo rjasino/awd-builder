@@ -81,12 +81,12 @@ class HarnessPlanTests(unittest.TestCase):
             "name": "sample",
             "generator": "codex",
             "harnesses": ["codex"],
-            "evals": {"exclude": ["skill/spec-kit", "command/memory"]},
+            "evals": {"exclude": ["skill/spec-kit", "skill/speckit-*", "skill/awd-*", "command/memory"]},
         }
         validate_plan(plan)
         self.assertEqual(
             workflow_eval_exclusions(plan),
-            ("skill/spec-kit", "command/memory"),
+            ("skill/spec-kit", "skill/speckit-*", "skill/awd-*", "command/memory"),
         )
 
     def test_eval_exclusions_reject_invalid_or_duplicate_routes(self):
@@ -95,6 +95,8 @@ class HarnessPlanTests(unittest.TestCase):
             {"exclude": "skill/spec-kit"},
             {"exclude": ["skills/spec-kit"]},
             {"exclude": ["skill/Spec-Kit"]},
+            {"exclude": ["skill/Speckit-*"]},
+            {"exclude": ["skill/-speckit"]},
             {"exclude": ["skill/spec-kit", "skill/spec-kit"]},
             {"include": ["skill/spec-kit"]},
         ):

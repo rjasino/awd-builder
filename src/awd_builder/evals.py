@@ -21,6 +21,7 @@ from .lib import (
     NAME_PATTERN,
     PLAN_FILE,
     WorkflowError,
+    is_eval_route_excluded,
     load_plan,
     load_yaml,
     run_agent,
@@ -126,15 +127,15 @@ def load_canonical_components(target, plan=None, *, include_routes=()):
     inventory = []
     agent_items = []
     command_items = []
-    excluded_routes = set(workflow_eval_exclusions(plan)) if plan is not None else set()
-    excluded_routes.difference_update(include_routes)
+    exclusions = workflow_eval_exclusions(plan) if plan is not None else ()
+    include_set = set(include_routes)
 
     for source in sorted((target / CANONICAL_AGENTS).glob("*.md")):
-        if f"agent/{source.stem}" in excluded_routes:
+        if is_eval_route_excluded(f"agent/{source.stem}", exclusions, include_routes=include_set):
             continue
         metadata, _ = _canonical_parts(source)
         name = _component_name(metadata, source)
-        if f"agent/{name}" in excluded_routes:
+        if is_eval_route_excluded(f"agent/{name}", exclusions, include_routes=include_set):
             continue
         agent_items.append({
             "kind": "agent",
@@ -144,11 +145,11 @@ def load_canonical_components(target, plan=None, *, include_routes=()):
         })
 
     for source in sorted((target / CANONICAL_COMMANDS).glob("*.md")):
-        if f"command/{source.stem}" in excluded_routes:
+        if is_eval_route_excluded(f"command/{source.stem}", exclusions, include_routes=include_set):
             continue
         metadata, _ = _canonical_parts(source)
         name = _component_name(metadata, source)
-        if f"command/{name}" in excluded_routes:
+        if is_eval_route_excluded(f"command/{name}", exclusions, include_routes=include_set):
             continue
         command_items.append({
             "kind": "command",
@@ -164,7 +165,7 @@ def load_canonical_components(target, plan=None, *, include_routes=()):
         if source.parent.name in fallback_skill_names:
             continue
         name = source.parent.name
-        if f"skill/{name}" in excluded_routes:
+        if is_eval_route_excluded(f"skill/{name}", exclusions, include_routes=include_set):
             continue
         metadata, _ = _canonical_parts(source)
         if not NAME_PATTERN.fullmatch(name):
@@ -215,12 +216,17 @@ def _populate_eval_workspace(
     workspace = Path(workspace)
     fallback_skill_names = _generated_fallback_skill_names(target)
     inventory = load_canonical_components(target, plan, include_routes=include_routes)
-    excluded_routes = set(workflow_eval_exclusions(plan)) - set(include_routes)
+    exclusions = workflow_eval_exclusions(plan)
+    include_set = set(include_routes)
     skills_source = target / CANONICAL_SKILLS
     excluded_skill_dirs = set()
     if skills_source.is_dir():
         for source in skills_source.rglob("SKILL.md"):
-            if f"skill/{source.parent.name}" in excluded_routes:
+            if is_eval_route_excluded(
+                f"skill/{source.parent.name}",
+                exclusions,
+                include_routes=include_set,
+            ):
                 excluded_skill_dirs.add(source.parent.relative_to(skills_source))
 
     try:
