@@ -407,6 +407,12 @@ class SyncTests(unittest.TestCase):
             )
             (target / ".agents/skills/awd-command-old").mkdir(parents=True)
             (target / ".agents/skills/awd-command-old/SKILL.md").write_text("old", encoding="utf-8")
+            (target / ".agents/skills/spec-kit").mkdir(parents=True)
+            (target / ".agents/skills/spec-kit/SKILL.md").write_text("speckit", encoding="utf-8")
+            (target / ".agents/skills/speckit-clarify").mkdir(parents=True)
+            (target / ".agents/skills/speckit-clarify/SKILL.md").write_text("clarify", encoding="utf-8")
+            (target / ".agents/skills/eval-creator").mkdir(parents=True)
+            (target / ".agents/skills/eval-creator/SKILL.md").write_text("eval", encoding="utf-8")
 
             with redirect_stdout(StringIO()):
                 sync_workflow(target, ["antigravity"])
@@ -414,7 +420,16 @@ class SyncTests(unittest.TestCase):
             self.assertTrue((target / ".awd-builder/canonical/agents/planner.md").is_file())
             self.assertTrue((target / ".awd-builder/canonical/skills/custom-skill/SKILL.md").is_file())
             self.assertFalse((target / ".awd-builder/canonical/skills/awd-command-old").exists())
+            self.assertFalse((target / ".awd-builder/canonical/skills/spec-kit").exists())
+            self.assertFalse((target / ".awd-builder/canonical/skills/speckit-clarify").exists())
+            self.assertFalse((target / ".awd-builder/canonical/skills/eval-creator").exists())
             self.assertTrue((target / ".agents/agents/planner.md").is_file())
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["antigravity"], reset=True)
+            self.assertTrue((target / ".agents/skills/spec-kit/SKILL.md").is_file())
+            self.assertTrue((target / ".agents/skills/speckit-clarify/SKILL.md").is_file())
+            self.assertTrue((target / ".agents/skills/eval-creator/SKILL.md").is_file())
 
 
 if __name__ == "__main__":

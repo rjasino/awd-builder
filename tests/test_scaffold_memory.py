@@ -174,7 +174,7 @@ class MemoryScaffoldTests(unittest.TestCase):
             for external_skill in ("skill-creator", "command-creator"):
                 (target / tool["skills_dir"] / external_skill).mkdir(parents=True)
 
-            eval_file = target / CANONICAL_SKILLS / "eval-creator" / "SKILL.md"
+            eval_file = target / TOOLS["opencode"]["skills_dir"] / "eval-creator" / "SKILL.md"
             eval_file.parent.mkdir(parents=True)
             eval_file.write_text("customized eval skill", encoding="utf-8")
 

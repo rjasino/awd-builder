@@ -211,7 +211,7 @@ def scaffold(plan, target, dry_run):
             print(f"  ok {skill}")
 
     print_step("Local skill: eval-creator")
-    eval_dst = target / CANONICAL_SKILLS / "eval-creator"
+    eval_dst = target / tool["skills_dir"] / "eval-creator"
     if dry_run:
         print(f"  would copy missing files from {EVAL_CREATOR_DIR} to {eval_dst} (existing files kept)")
     else:

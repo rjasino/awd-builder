@@ -765,9 +765,10 @@ class EvalResultTests(unittest.TestCase):
                 self.assertIn("canonical files", _prompt)
                 self.assertIn(".awd-builder/canonical/skills", _prompt)
                 self.assertIn("skill/triage: Canonical triage", _prompt)
-                self.assertIn(".awd-builder/canonical/skills/eval-creator/SKILL.md", _prompt)
+                self.assertIn(".opencode/skills/eval-creator/SKILL.md", _prompt)
                 self.assertTrue((workspace / ".awd-builder/canonical/agents/planner.md").is_file())
-                self.assertFalse((workspace / ".opencode").exists())
+                self.assertTrue((workspace / ".opencode/skills/eval-creator/SKILL.md").is_file())
+                self.assertFalse((workspace / ".opencode/agents").exists())
                 evals_path = workspace / "evals/routing.yaml"
                 evals_path.parent.mkdir(parents=True)
                 evals_path.write_text(

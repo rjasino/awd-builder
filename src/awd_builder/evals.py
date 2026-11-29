@@ -16,11 +16,13 @@ from .lib import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
+    EVAL_CREATOR_DIR,
     EVAL_HARNESS_NAMES,
     EVAL_FILE,
     GENERATOR_NAMES,
     NAME_PATTERN,
     PLAN_FILE,
+    TOOLS,
     WorkflowError,
     is_eval_route_excluded,
     load_plan,
@@ -719,13 +721,14 @@ def init(args):
         return 2
 
     generator = workflow_generator(plan)
+    eval_creator_rel = f"{TOOLS[generator]['skills_dir']}/eval-creator/SKILL.md"
     prompt = EVAL_CREATION_PROMPT.format(
         plan=PLAN_FILE,
         evals=EVAL_FILE,
         agents=CANONICAL_AGENTS.as_posix(),
         skills=CANONICAL_SKILLS.as_posix(),
         commands=CANONICAL_COMMANDS.as_posix(),
-        skill=(CANONICAL_SKILLS / "eval-creator" / "SKILL.md").as_posix(),
+        skill=eval_creator_rel,
         catalog=format_component_catalog(inventory),
         exclusions=format_eval_exclusions(plan),
     )
@@ -745,6 +748,9 @@ def init(args):
                 plan,
                 include_routes=("skill/eval-creator",),
             )
+            eval_creator_dst = workspace / TOOLS[generator]["skills_dir"] / "eval-creator"
+            if not eval_creator_dst.exists() and EVAL_CREATOR_DIR.is_dir():
+                shutil.copytree(EVAL_CREATOR_DIR, eval_creator_dst)
             code, stdout, stderr = run_agent(
                 generator,
                 prompt,

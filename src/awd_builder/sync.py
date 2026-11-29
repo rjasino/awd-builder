@@ -61,7 +61,8 @@ ANTIGRAVITY_AGENT_FIELDS = {
     "plugins",
 }
 ANTIGRAVITY_EXECUTION_POLICIES = {"off", "auto", "eager", "sandbox"}
-LEGACY_EXTERNAL_SKILL_NAMES = {"skill-creator", "command-creator"}
+LEGACY_EXTERNAL_SKILL_NAMES = {"skill-creator", "command-creator", "eval-creator", "spec-kit"}
+LEGACY_EXTERNAL_SKILL_PREFIXES = ("awd-agent-", "awd-command-", "speckit-")
 SPEC_KIT_INTEGRATIONS = {
     "opencode": "opencode",
     "claude-code": "claude",
@@ -565,7 +566,9 @@ def ensure_canonical_layout(target, *, dry_run=False):
                         if file_path.is_file():
                             adopted.append(file_path.relative_to(target).as_posix())
                     continue
-                if entry.name in LEGACY_EXTERNAL_SKILL_NAMES:
+                if entry.name in LEGACY_EXTERNAL_SKILL_NAMES or entry.name.startswith(
+                    LEGACY_EXTERNAL_SKILL_PREFIXES
+                ):
                     continue
                 dst_skill = dst_dir / entry.name
                 dst_skill.mkdir(parents=True, exist_ok=True)
