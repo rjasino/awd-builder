@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from .lib import (
+    DEFAULT_EXTERNAL_SKILLS,
     EVAL_CREATOR_DIR,
     MEMORY_COMMAND_FILE,
     MEMORY_DIR,
@@ -20,10 +21,12 @@ from .lib import (
     components,
     ensure_gitignore_rules,
     find_executable,
+    is_route_excluded,
     load_plan,
     resolve_active_agents_harness,
     run_agent,
     run_checked,
+    workflow_external_skills,
     workflow_generator,
     workflow_harnesses,
     workflow_sync_exclusions,
@@ -31,10 +34,7 @@ from .lib import (
 )
 from .sync import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS, sync_workflow
 
-EXTERNAL_SKILLS = (
-    ("anthropics/skills", "skill-creator"),
-    ("softaworks/agent-toolkit", "command-creator"),
-)
+EXTERNAL_SKILLS = DEFAULT_EXTERNAL_SKILLS
 AGENT_FORMAT_HINTS = {
     "canonical": (
         "Use the awd-builder canonical Markdown format: YAML frontmatter with `name` and `description`, "
@@ -195,21 +195,28 @@ def scaffold(plan, target, dry_run):
             (target / folder).mkdir(parents=True, exist_ok=True)
             print(f"  ok {folder}")
 
-    print_step("External skills (skill-creator, command-creator)")
-    npx = "npx" if dry_run else None
-    for repo, skill in EXTERNAL_SKILLS:
-        skill_dst = target / tool["skills_dir"] / skill
-        if skill_dst.exists():
-            print(f"  {'would keep' if dry_run else 'kept'} existing {skill}")
-            continue
-        if npx is None:
-            npx = find_executable("npx")
-        args = [npx, "--yes", "skills", "add", repo, "--skill", skill, "-a", tool["skills_agent"], "--copy", "-y"]
-        if dry_run:
-            print(f"  would run: {' '.join(args)}")
-        else:
-            run_checked(args, target)
-            print(f"  ok {skill}")
+    sync_exclusions = workflow_sync_exclusions(plan)
+    external_skills = [
+        (repo, skill)
+        for repo, skill in workflow_external_skills(plan)
+        if not is_route_excluded(f"skill/{skill}", sync_exclusions)
+    ]
+    if external_skills:
+        print_step(f"External skills ({', '.join(skill for _, skill in external_skills)})")
+        npx = "npx" if dry_run else None
+        for repo, skill in external_skills:
+            skill_dst = target / tool["skills_dir"] / skill
+            if skill_dst.exists():
+                print(f"  {'would keep' if dry_run else 'kept'} existing {skill}")
+                continue
+            if npx is None:
+                npx = find_executable("npx")
+            args = [npx, "--yes", "skills", "add", repo, "--skill", skill, "-a", tool["skills_agent"], "--copy", "-y"]
+            if dry_run:
+                print(f"  would run: {' '.join(args)}")
+            else:
+                run_checked(args, target)
+                print(f"  ok {skill}")
 
     print_step("Local skill: eval-creator")
     eval_dst = target / tool["skills_dir"] / "eval-creator"

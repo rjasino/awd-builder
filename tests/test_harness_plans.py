@@ -8,6 +8,7 @@ from awd_builder.lib import (  # noqa: E402
     WorkflowError,
     validate_plan,
     workflow_eval_exclusions,
+    workflow_external_skills,
     workflow_generator,
     workflow_harnesses,
     workflow_sync_exclusions,
@@ -156,6 +157,37 @@ class HarnessPlanTests(unittest.TestCase):
         ):
             with self.subTest(sync_settings=sync_settings), self.assertRaises(WorkflowError):
                 validate_plan({**base, "sync": sync_settings})
+
+    def test_external_skills_defaults_and_custom_configuration(self):
+        base = {"name": "sample", "generator": "codex", "harnesses": ["codex"]}
+        self.assertEqual(
+            workflow_external_skills(base),
+            (("anthropics/skills", "skill-creator"), ("softaworks/agent-toolkit", "command-creator")),
+        )
+        empty_plan = {**base, "external_skills": []}
+        validate_plan(empty_plan)
+        self.assertEqual(workflow_external_skills(empty_plan), ())
+
+        custom_plan = {
+            **base,
+            "external_skills": [{"repo": "example/repo", "skill": "custom-skill"}],
+        }
+        validate_plan(custom_plan)
+        self.assertEqual(workflow_external_skills(custom_plan), (("example/repo", "custom-skill"),))
+
+    def test_external_skills_rejects_invalid_entries(self):
+        base = {"name": "sample", "generator": "codex", "harnesses": ["codex"]}
+        for bad in (
+            "skill-creator",
+            ["skill-creator"],
+            [{"repo": "anthropics/skills"}],
+            [{"repo": "anthropics/skills", "skill": "Invalid_Name"}],
+            [{"repo": "bad repo", "skill": "skill-creator"}],
+            [{"repo": "a/b", "skill": "dup"}, {"repo": "c/d", "skill": "dup"}],
+            [{"repo": "a/b", "skill": "ok", "extra": True}],
+        ):
+            with self.subTest(bad=bad), self.assertRaises(WorkflowError):
+                validate_plan({**base, "external_skills": bad})
 
 
 if __name__ == "__main__":

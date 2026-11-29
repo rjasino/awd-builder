@@ -26,10 +26,24 @@ harnesses:
 # generator's default model.
 model: sonnet
 
-# Canonical routes or wildcard patterns to omit when syncing to harnesses.
-# Use agent/<pattern>, skill/<pattern>, or command/<pattern>; for example, skill/speckit-*.
+# Canonical routes or wildcard patterns to omit when syncing to harnesses or migrating
+# from legacy .agents/ layouts. Use agent/<pattern>, skill/<pattern>, or
+# command/<pattern>; for example, skill/speckit-*.
 sync:
   exclude: []
+  # - skill/speckit-*
+  # - skill/skill-creator
+  # - skill/command-creator
+  # - skill/eval-creator
+
+# Optional third-party skills to install via `npx skills add` during `scaffold run`.
+# Omit this to install the default helpers (skill-creator and command-creator),
+# or set `external_skills: []` to skip installing external skills.
+# external_skills:
+#   - repo: anthropics/skills
+#     skill: skill-creator
+#   - repo: softaworks/agent-toolkit
+#     skill: command-creator
 
 # Canonical routes or wildcard patterns to leave out of routing eval generation and runs.
 # Use agent/<pattern>, skill/<pattern>, or command/<pattern>; for example, skill/speckit-*.

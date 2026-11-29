@@ -88,6 +88,10 @@ AGENTS_DIR_HARNESSES = ("antigravity", "opencode", "codex", "github-copilot", "p
 GENERATOR_NAMES = tuple(TOOLS)
 EVAL_HARNESS_NAMES = ("opencode", "claude-code", "codex", "antigravity")
 ANTIGRAVITY_AGENT_MODELS = ("inherit", "flash", "pro")
+DEFAULT_EXTERNAL_SKILLS = (
+    ("anthropics/skills", "skill-creator"),
+    ("softaworks/agent-toolkit", "command-creator"),
+)
 
 
 class WorkflowError(Exception):
@@ -141,6 +145,7 @@ def validate_plan(plan):
             )
     workflow_eval_exclusions(plan)
     workflow_sync_exclusions(plan)
+    workflow_external_skills(plan)
     if plan.get("model") is not None:
         if generator == "opencode":
             check_opencode_model(plan["model"], "'model'")
@@ -239,6 +244,37 @@ def workflow_eval_exclusions(plan):
 def workflow_sync_exclusions(plan):
     """Return canonical route patterns excluded from syncing to harnesses."""
     return workflow_route_exclusions(plan, "sync")
+
+
+def workflow_external_skills(plan):
+    """Return (repo, skill) pairs to install during scaffold, defaulting to built-in external skills."""
+    if "external_skills" not in plan or plan.get("external_skills") is None:
+        return DEFAULT_EXTERNAL_SKILLS
+    entries = plan["external_skills"]
+    if not isinstance(entries, list):
+        raise WorkflowError("'external_skills' must be a list of {repo, skill} mappings")
+    result = []
+    seen_skills = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise WorkflowError("each entry in 'external_skills' must be a mapping with 'repo' and 'skill'")
+        unsupported = sorted(set(entry) - {"repo", "skill"})
+        if unsupported:
+            raise WorkflowError(
+                f"unsupported 'external_skills' key(s): {', '.join(map(str, unsupported))}; "
+                "supported keys: repo, skill"
+            )
+        repo = entry.get("repo")
+        skill = entry.get("skill")
+        if not isinstance(repo, str) or not repo.strip() or any(ch.isspace() for ch in repo.strip()):
+            raise WorkflowError("each 'external_skills' entry needs a valid 'repo' such as anthropics/skills")
+        if not isinstance(skill, str) or not NAME_PATTERN.fullmatch(skill):
+            raise WorkflowError("each 'external_skills' entry needs a kebab-case 'skill' name")
+        if skill in seen_skills:
+            raise WorkflowError(f"'external_skills' must not contain duplicate skill '{skill}'")
+        seen_skills.add(skill)
+        result.append((repo.strip(), skill))
+    return tuple(result)
 
 
 def is_route_excluded(route, exclusions, *, include_routes=()):

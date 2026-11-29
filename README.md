@@ -85,7 +85,15 @@ python scripts/install.py
        - command/internal
    ```
 
-   `sync.exclude` is respected by `sync`, `scaffold run`, `enhance`, and `switch`. If a previously synced component is later added to `sync.exclude`, run `awd-builder sync --reset` to remove its previously synced target files.
+   `sync.exclude` is respected by `sync`, `scaffold run`, `enhance`, `switch`, and `app run`, and also controls which legacy `.agents/` components are excluded when migrating to `.awd-builder/canonical/`. Third-party skills, agents, and commands matching `sync.exclude` are left untouched outside `.awd-builder/canonical/` so they can be managed independently of `awd-builder`. If a previously synced component is later added to `sync.exclude`, run `awd-builder sync --reset` to remove its previously synced target files.
+
+   To customize or disable the third-party skills installed via `npx skills add` during `scaffold run` (by default `skill-creator` and `command-creator`), set `external_skills` in `workflow-plan.yaml` (or `external_skills: []` to skip them; any skill listed in `sync.exclude` is also skipped):
+
+   ```yaml
+   external_skills:
+     - repo: anthropics/skills
+       skill: skill-creator
+   ```
 
    To enhance one canonical file using a Markdown plan, run:
 

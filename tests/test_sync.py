@@ -414,8 +414,9 @@ class SyncTests(unittest.TestCase):
             (target / ".agents/skills/eval-creator").mkdir(parents=True)
             (target / ".agents/skills/eval-creator/SKILL.md").write_text("eval", encoding="utf-8")
 
+            exclusions = ("skill/spec-kit", "skill/speckit-*", "skill/eval-creator")
             with redirect_stdout(StringIO()):
-                sync_workflow(target, ["antigravity"])
+                sync_workflow(target, ["antigravity"], exclusions=exclusions)
 
             self.assertTrue((target / ".awd-builder/canonical/agents/planner.md").is_file())
             self.assertTrue((target / ".awd-builder/canonical/skills/custom-skill/SKILL.md").is_file())
@@ -426,10 +427,50 @@ class SyncTests(unittest.TestCase):
             self.assertTrue((target / ".agents/agents/planner.md").is_file())
 
             with redirect_stdout(StringIO()):
-                sync_workflow(target, ["antigravity"], reset=True)
+                sync_workflow(target, ["antigravity"], reset=True, exclusions=exclusions)
             self.assertTrue((target / ".agents/skills/spec-kit/SKILL.md").is_file())
             self.assertTrue((target / ".agents/skills/speckit-clarify/SKILL.md").is_file())
             self.assertTrue((target / ".agents/skills/eval-creator/SKILL.md").is_file())
+
+    def test_legacy_agents_migration_uses_denylist_not_hardcoded_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            (target / ".agents/agents").mkdir(parents=True)
+            (target / ".agents/agents/draft-agent.md").write_text(
+                "---\nname: draft-agent\ndescription: Draft\n---\n\nDraft.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/commands").mkdir(parents=True)
+            (target / ".agents/commands/internal.md").write_text(
+                "---\nname: internal\ndescription: Internal\n---\n\nInternal.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/skills/skill-creator").mkdir(parents=True)
+            (target / ".agents/skills/skill-creator/SKILL.md").write_text(
+                "---\nname: skill-creator\ndescription: Creator\n---\n\nCreate.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/skills/frontend-design").mkdir(parents=True)
+            (target / ".agents/skills/frontend-design/SKILL.md").write_text(
+                "---\nname: frontend-design\ndescription: Design\n---\n\nDesign.\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(
+                    target,
+                    ["claude-code"],
+                    exclusions=("agent/draft-*", "command/internal", "skill/frontend-design"),
+                )
+
+            # Previously hardcoded skill-creator is migrated when not in sync.exclude.
+            self.assertTrue((target / ".awd-builder/canonical/skills/skill-creator/SKILL.md").is_file())
+            self.assertTrue((target / ".claude/skills/skill-creator/SKILL.md").is_file())
+            # Components matching sync.exclude are neither migrated nor synced.
+            self.assertFalse((target / ".awd-builder/canonical/agents/draft-agent.md").exists())
+            self.assertFalse((target / ".awd-builder/canonical/commands/internal.md").exists())
+            self.assertFalse((target / ".awd-builder/canonical/skills/frontend-design").exists())
+            self.assertFalse((target / ".claude/skills/frontend-design").exists())
 
     def test_sync_exclude_omits_matching_agents_skills_and_commands(self):
         from awd_builder.cli import main as cli_main

@@ -34,7 +34,7 @@ def run(args):
             harnesses = app_harnesses(plan)
             if not harnesses:
                 raise WorkflowError("this app plan uses a custom Spec Kit integration without an awd-builder sync adapter")
-            exclusions = ()
+            exclusions = workflow_sync_exclusions(plan)
         else:
             plan = load_plan(plan_path)
             harnesses = workflow_harnesses(plan)
@@ -46,7 +46,7 @@ def run(args):
             )
 
         if args.dry_run:
-            ensure_canonical_layout(target, dry_run=True)
+            ensure_canonical_layout(target, dry_run=True, exclusions=exclusions)
             active_agents = (
                 harness
                 if harness in AGENTS_DIR_HARNESSES
@@ -64,7 +64,7 @@ def run(args):
                 print(f"  warning: {warning}")
             return 0
 
-        ensure_canonical_layout(target)
+        ensure_canonical_layout(target, exclusions=exclusions)
         ensure_gitignore_rules(
             target,
             (

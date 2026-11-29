@@ -80,7 +80,8 @@ def run(args):
         workflow_plan = load_plan(target / args.workflow_plan)
         generator = workflow_generator(workflow_plan)
         harnesses = workflow_harnesses(workflow_plan)
-        ensure_canonical_layout(target)
+        exclusions = workflow_sync_exclusions(workflow_plan)
+        ensure_canonical_layout(target, exclusions=exclusions)
         canonical_file, canonical_relative = _canonical_target(target, args.file)
 
         instructions_path = (target / args.instructions).resolve()
@@ -120,7 +121,6 @@ def run(args):
             raise WorkflowError(f"the generator removed the canonical file: {canonical_relative}")
 
         print(f"Enhanced {canonical_relative}. Syncing harness outputs...")
-        exclusions = workflow_sync_exclusions(workflow_plan)
         sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, workflow_plan)}
         if exclusions:
             sync_kwargs["exclusions"] = exclusions

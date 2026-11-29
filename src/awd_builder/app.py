@@ -18,6 +18,7 @@ from .lib import (
     load_yaml,
     resolve_active_agents_harness,
     run_checked,
+    workflow_sync_exclusions,
     write_template,
 )
 from .scaffold import print_step
@@ -64,6 +65,7 @@ def validate_app_plan(plan):
             raise WorkflowError(
                 f"extension '{extension}' is not supported; choose from: {', '.join(SPECKIT_EXTENSIONS)}"
             )
+    workflow_sync_exclusions(plan)
 
 
 def app_harnesses(plan):
@@ -253,12 +255,12 @@ def scaffold(plan, target, dry_run):
         if dry_run:
             print(f"  would sync canonical .awd-builder/canonical files for: {', '.join(harnesses)}")
         else:
-            ensure_canonical_layout(target)
-            sync_workflow(
-                target,
-                harnesses,
-                active_agents_harness=resolve_active_agents_harness(target, harnesses),
-            )
+            exclusions = workflow_sync_exclusions(plan)
+            ensure_canonical_layout(target, exclusions=exclusions)
+            sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses)}
+            if exclusions:
+                sync_kwargs["exclusions"] = exclusions
+            sync_workflow(target, harnesses, **sync_kwargs)
 
 
 def run_init(args):

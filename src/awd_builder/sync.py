@@ -63,8 +63,7 @@ ANTIGRAVITY_AGENT_FIELDS = {
     "plugins",
 }
 ANTIGRAVITY_EXECUTION_POLICIES = {"off", "auto", "eager", "sandbox"}
-LEGACY_EXTERNAL_SKILL_NAMES = {"skill-creator", "command-creator", "eval-creator", "spec-kit"}
-LEGACY_EXTERNAL_SKILL_PREFIXES = ("awd-agent-", "awd-command-", "speckit-")
+INTERNAL_FALLBACK_SKILL_PREFIXES = ("awd-agent-", "awd-command-")
 SPEC_KIT_INTEGRATIONS = {
     "opencode": "opencode",
     "claude-code": "claude",
@@ -560,7 +559,7 @@ def adopt_existing_files(target, relative_paths):
     manifest_path.write_text(json.dumps({"version": 1, "files": updated}, indent=2) + "\n", encoding="utf-8")
 
 
-def ensure_canonical_layout(target, *, dry_run=False):
+def ensure_canonical_layout(target, *, dry_run=False, exclusions=()):
     """Migrate legacy `.agents/` canonical workflow files to `.awd-builder/canonical/` once."""
     target = Path(target).resolve()
     canonical_root = target / CANONICAL_ROOT
@@ -589,14 +588,12 @@ def ensure_canonical_layout(target, *, dry_run=False):
             for entry in sorted(src_dir.iterdir()):
                 if not entry.is_dir():
                     continue
-                if entry.name.startswith(("awd-agent-", "awd-command-")):
+                if entry.name.startswith(INTERNAL_FALLBACK_SKILL_PREFIXES):
                     for file_path in entry.rglob("*"):
                         if file_path.is_file():
                             adopted.append(file_path.relative_to(target).as_posix())
                     continue
-                if entry.name in LEGACY_EXTERNAL_SKILL_NAMES or entry.name.startswith(
-                    LEGACY_EXTERNAL_SKILL_PREFIXES
-                ):
+                if exclusions and is_route_excluded(f"skill/{entry.name}", exclusions):
                     continue
                 dst_skill = dst_dir / entry.name
                 dst_skill.mkdir(parents=True, exist_ok=True)
@@ -608,9 +605,12 @@ def ensure_canonical_layout(target, *, dry_run=False):
                         shutil.copyfile(file_path, target_file)
                         adopted.append(file_path.relative_to(target).as_posix())
         else:
+            kind = "agent" if legacy_rel == LEGACY_CANONICAL_AGENTS else "command"
             dst_dir.mkdir(parents=True, exist_ok=True)
             for file_path in sorted(src_dir.glob("*.md")):
                 if file_path.is_file():
+                    if exclusions and _is_component_excluded(kind, file_path, exclusions):
+                        continue
                     shutil.copyfile(file_path, dst_dir / file_path.name)
                     adopted.append(file_path.relative_to(target).as_posix())
 
@@ -624,7 +624,7 @@ def sync_workflow(
 ):
     """Materialize canonical components, refusing to overwrite unmanaged edits."""
     target = Path(target).resolve()
-    ensure_canonical_layout(target)
+    ensure_canonical_layout(target, exclusions=exclusions)
     try:
         outputs, warnings = build_outputs(
             target,
@@ -705,14 +705,14 @@ def run(args):
             if not harnesses:
                 raise WorkflowError("this app plan uses a custom Spec Kit integration without an awd-builder sync adapter")
             active_agents_harness = resolve_active_agents_harness(target, harnesses)
-            exclusions = ()
+            exclusions = workflow_sync_exclusions(plan)
         else:
             plan = load_plan(plan_path)
             harnesses = workflow_harnesses(plan)
             active_agents_harness = resolve_active_agents_harness(target, harnesses, plan)
             exclusions = workflow_sync_exclusions(plan)
         if args.dry_run:
-            ensure_canonical_layout(target, dry_run=True)
+            ensure_canonical_layout(target, dry_run=True, exclusions=exclusions)
             outputs, warnings = build_outputs(
                 target,
                 harnesses,
