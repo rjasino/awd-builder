@@ -26,6 +26,7 @@ from .lib import (
     run_checked,
     workflow_generator,
     workflow_harnesses,
+    workflow_sync_exclusions,
     write_template,
 )
 from .sync import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS, sync_workflow
@@ -260,11 +261,11 @@ def scaffold(plan, target, dry_run):
         print("  would sync canonical files from .awd-builder/canonical to each harness")
     else:
         print_step("Sync harnesses")
-        sync_workflow(
-            target,
-            harnesses,
-            active_agents_harness=resolve_active_agents_harness(target, harnesses, plan),
-        )
+        exclusions = workflow_sync_exclusions(plan)
+        sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, plan)}
+        if exclusions:
+            sync_kwargs["exclusions"] = exclusions
+        sync_workflow(target, harnesses, **sync_kwargs)
 
 
 def run_init(args):

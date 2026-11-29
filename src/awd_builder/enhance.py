@@ -17,6 +17,7 @@ from .lib import (
     run_agent,
     workflow_generator,
     workflow_harnesses,
+    workflow_sync_exclusions,
 )
 from .sync import ensure_canonical_layout, sync_workflow
 
@@ -119,11 +120,11 @@ def run(args):
             raise WorkflowError(f"the generator removed the canonical file: {canonical_relative}")
 
         print(f"Enhanced {canonical_relative}. Syncing harness outputs...")
-        sync_workflow(
-            target,
-            harnesses,
-            active_agents_harness=resolve_active_agents_harness(target, harnesses, workflow_plan),
-        )
+        exclusions = workflow_sync_exclusions(workflow_plan)
+        sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, workflow_plan)}
+        if exclusions:
+            sync_kwargs["exclusions"] = exclusions
+        sync_workflow(target, harnesses, **sync_kwargs)
     except (WorkflowError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

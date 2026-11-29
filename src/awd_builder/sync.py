@@ -24,9 +24,11 @@ from .lib import (
     PLAN_FILE,
     WorkflowError,
     check_opencode_model,
+    is_route_excluded,
     load_plan,
     resolve_active_agents_harness,
     workflow_harnesses,
+    workflow_sync_exclusions,
 )
 
 SYNC_MANIFEST = Path(".awd-builder/sync-manifest.json")
@@ -362,7 +364,17 @@ def _fallback_skill(kind, name, description, body, overrides=None):
     return Path(".agents/skills") / skill_name / "SKILL.md", skill
 
 
-def _skill_outputs(harness, source_dir):
+def _is_component_excluded(kind, source, exclusions):
+    if not exclusions:
+        return False
+    if is_route_excluded(f"{kind}/{source.stem}", exclusions):
+        return True
+    metadata, _ = _markdown_parts(source)
+    name = _component_name(metadata, source)
+    return is_route_excluded(f"{kind}/{name}", exclusions)
+
+
+def _skill_outputs(harness, source_dir, *, exclusions=()):
     if harness == "claude-code":
         destination_root = Path(".claude/skills")
     elif harness == "cursor":
@@ -375,9 +387,21 @@ def _skill_outputs(harness, source_dir):
     outputs = {}
     if not source_dir.is_dir():
         return outputs
+    excluded_skill_dirs = set()
+    if exclusions:
+        for skill_file in source_dir.rglob("SKILL.md"):
+            if is_route_excluded(f"skill/{skill_file.parent.name}", exclusions):
+                excluded_skill_dirs.add(skill_file.parent.relative_to(source_dir))
     for source in source_dir.rglob("*"):
         if source.is_file():
-            destination = destination_root / source.relative_to(source_dir)
+            relative = source.relative_to(source_dir)
+            if excluded_skill_dirs and any(
+                parent in excluded_skill_dirs
+                for parent in (relative.parent, *relative.parent.parents)
+                if parent != Path(".")
+            ):
+                continue
+            destination = destination_root / relative
             data = source.read_bytes()
             if source.name == "SKILL.md":
                 metadata, body = _markdown_parts(source)
@@ -387,7 +411,7 @@ def _skill_outputs(harness, source_dir):
     return outputs
 
 
-def build_outputs(target, harnesses, *, active_agents_harness=None):
+def build_outputs(target, harnesses, *, active_agents_harness=None, exclusions=()):
     outputs = {}
     warnings = []
     skills_dir = target / CANONICAL_SKILLS
@@ -407,6 +431,8 @@ def build_outputs(target, harnesses, *, active_agents_harness=None):
         else:
             agent_sources = sorted(agents_dir.glob("*.md")) if agents_dir.is_dir() else []
             for source in agent_sources:
+                if _is_component_excluded("agent", source, exclusions):
+                    continue
                 overrides = _agent_overrides(target, harness, source)
                 destination, content = _agent_output(harness, source, overrides)
                 if harness == "pi":
@@ -423,6 +449,8 @@ def build_outputs(target, harnesses, *, active_agents_harness=None):
 
         command_sources = sorted(commands_dir.glob("*.md")) if commands_dir.is_dir() else []
         for source in command_sources:
+            if _is_component_excluded("command", source, exclusions):
+                continue
             destination, content = _command_output(harness, source)
             if harness in ("codex", "antigravity") and not is_active_agents:
                 warnings.append(
@@ -458,7 +486,7 @@ def build_outputs(target, harnesses, *, active_agents_harness=None):
     for harness in harnesses:
         if harness in AGENTS_DIR_HARNESSES and harness != active_agents_harness:
             continue
-        outputs.update(_skill_outputs(harness, skills_dir))
+        outputs.update(_skill_outputs(harness, skills_dir, exclusions=exclusions))
     for harness in harnesses:
         if harness in ("claude-code", "cursor"):
             root = Path(".claude/skills") if harness == "claude-code" else Path(".cursor/skills")
@@ -591,13 +619,18 @@ def ensure_canonical_layout(target, *, dry_run=False):
     return True
 
 
-def sync_workflow(target, harnesses, *, force=False, reset=False, active_agents_harness=None):
+def sync_workflow(
+    target, harnesses, *, force=False, reset=False, active_agents_harness=None, exclusions=()
+):
     """Materialize canonical components, refusing to overwrite unmanaged edits."""
     target = Path(target).resolve()
     ensure_canonical_layout(target)
     try:
         outputs, warnings = build_outputs(
-            target, harnesses, active_agents_harness=active_agents_harness
+            target,
+            harnesses,
+            active_agents_harness=active_agents_harness,
+            exclusions=exclusions,
         )
     except OSError as error:
         raise WorkflowError(f"could not read canonical workflow files in {target}: {error}") from error
@@ -672,14 +705,19 @@ def run(args):
             if not harnesses:
                 raise WorkflowError("this app plan uses a custom Spec Kit integration without an awd-builder sync adapter")
             active_agents_harness = resolve_active_agents_harness(target, harnesses)
+            exclusions = ()
         else:
             plan = load_plan(plan_path)
             harnesses = workflow_harnesses(plan)
             active_agents_harness = resolve_active_agents_harness(target, harnesses, plan)
+            exclusions = workflow_sync_exclusions(plan)
         if args.dry_run:
             ensure_canonical_layout(target, dry_run=True)
             outputs, warnings = build_outputs(
-                target, harnesses, active_agents_harness=active_agents_harness
+                target,
+                harnesses,
+                active_agents_harness=active_agents_harness,
+                exclusions=exclusions,
             )
             if args.reset:
                 managed_outputs = _manifest_outputs(target, _load_manifest(target / SYNC_MANIFEST))
@@ -697,6 +735,7 @@ def run(args):
             force=args.force,
             reset=args.reset,
             active_agents_harness=active_agents_harness,
+            exclusions=exclusions,
         )
     except (WorkflowError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)

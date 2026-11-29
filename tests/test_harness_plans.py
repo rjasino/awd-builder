@@ -10,6 +10,7 @@ from awd_builder.lib import (  # noqa: E402
     workflow_eval_exclusions,
     workflow_generator,
     workflow_harnesses,
+    workflow_sync_exclusions,
 )
 
 
@@ -128,6 +129,33 @@ class HarnessPlanTests(unittest.TestCase):
             validate_plan(plan)
         plan["agents"][0]["model"] = "opencode-go/claude-haiku-5-5#high"
         validate_plan(plan)
+
+    def test_sync_exclusions_accept_canonical_route_ids(self):
+        plan = {
+            "name": "sample",
+            "generator": "codex",
+            "harnesses": ["codex"],
+            "sync": {"exclude": ["skill/spec-kit", "skill/speckit-*", "agent/draft-?", "command/memory"]},
+        }
+        validate_plan(plan)
+        self.assertEqual(
+            workflow_sync_exclusions(plan),
+            ("skill/spec-kit", "skill/speckit-*", "agent/draft-?", "command/memory"),
+        )
+
+    def test_sync_exclusions_reject_invalid_or_duplicate_routes(self):
+        base = {"name": "sample", "generator": "codex", "harnesses": ["codex"]}
+        for sync_settings in (
+            "skill/spec-kit",
+            {"exclude": "skill/spec-kit"},
+            {"exclude": ["skills/spec-kit"]},
+            {"exclude": ["skill/Spec-Kit"]},
+            {"exclude": ["skill/-speckit"]},
+            {"exclude": ["skill/spec-kit", "skill/spec-kit"]},
+            {"include": ["skill/spec-kit"]},
+        ):
+            with self.subTest(sync_settings=sync_settings), self.assertRaises(WorkflowError):
+                validate_plan({**base, "sync": sync_settings})
 
 
 if __name__ == "__main__":

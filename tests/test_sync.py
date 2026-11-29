@@ -431,6 +431,101 @@ class SyncTests(unittest.TestCase):
             self.assertTrue((target / ".agents/skills/speckit-clarify/SKILL.md").is_file())
             self.assertTrue((target / ".agents/skills/eval-creator/SKILL.md").is_file())
 
+    def test_sync_exclude_omits_matching_agents_skills_and_commands(self):
+        from awd_builder.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            (target / CANONICAL_AGENTS / "draft-agent.md").write_text(
+                "---\nname: draft-agent\ndescription: Draft\n---\n\nDraft body.\n",
+                encoding="utf-8",
+            )
+            (target / CANONICAL_SKILLS / "speckit-clarify" / "scripts").mkdir(parents=True)
+            (target / CANONICAL_SKILLS / "speckit-clarify" / "SKILL.md").write_text(
+                "---\nname: speckit-clarify\ndescription: Clarify\n---\n\nClarify body.\n",
+                encoding="utf-8",
+            )
+            (target / CANONICAL_SKILLS / "speckit-clarify" / "scripts" / "helper.py").write_text(
+                "print('helper')\n",
+                encoding="utf-8",
+            )
+            (target / CANONICAL_COMMANDS / "internal.md").write_text(
+                "---\nname: internal\ndescription: Internal command\n---\n\nInternal body.\n",
+                encoding="utf-8",
+            )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code, codex]\n"
+                "sync:\n"
+                "  exclude:\n"
+                "    - agent/draft-*\n"
+                "    - skill/speckit-*\n"
+                "    - command/internal\n",
+                encoding="utf-8",
+            )
+
+            dry_out = StringIO()
+            with redirect_stdout(dry_out):
+                self.assertEqual(cli_main(["sync", str(target), "--dry-run"]), 0)
+            self.assertNotIn("awd-command-internal", dry_out.getvalue())
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+
+            self.assertTrue((target / ".claude/agents/planner.md").is_file())
+            self.assertTrue((target / ".claude/skills/workflow-memory/SKILL.md").is_file())
+            self.assertTrue((target / ".claude/commands/review.md").is_file())
+            self.assertFalse((target / ".claude/agents/draft-agent.md").exists())
+            self.assertFalse((target / ".codex/agents/draft-agent.toml").exists())
+            self.assertFalse((target / ".claude/skills/speckit-clarify").exists())
+            self.assertFalse((target / ".agents/skills/speckit-clarify").exists())
+            self.assertFalse((target / ".claude/commands/internal.md").exists())
+            self.assertFalse((target / ".agents/skills/awd-command-internal").exists())
+
+            # Adding an existing synced component to sync.exclude + --reset removes its synced copy.
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code, codex]\n"
+                "sync:\n"
+                "  exclude:\n"
+                "    - agent/draft-*\n"
+                "    - skill/speckit-*\n"
+                "    - command/internal\n"
+                "    - skill/workflow-memory\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["sync", str(target), "--reset"]), 0)
+            self.assertFalse((target / ".claude/skills/workflow-memory/SKILL.md").exists())
+            self.assertFalse((target / ".agents/skills/workflow-memory/SKILL.md").exists())
+
+    def test_switch_respects_sync_exclude(self):
+        from awd_builder.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: codex\n"
+                "harnesses: [antigravity, pi]\n"
+                "sync:\n"
+                "  exclude:\n"
+                "    - command/review\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["switch", "antigravity", str(target)]), 0)
+            self.assertFalse((target / ".agents/skills/awd-command-review").exists())
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["switch", "pi", str(target)]), 0)
+            self.assertFalse((target / ".pi/prompts/review.md").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

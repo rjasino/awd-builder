@@ -17,6 +17,7 @@ from .lib import (
     resolve_active_agents_harness,
     save_state,
     workflow_harnesses,
+    workflow_sync_exclusions,
 )
 from .sync import build_outputs, ensure_canonical_layout, sync_workflow
 
@@ -33,9 +34,11 @@ def run(args):
             harnesses = app_harnesses(plan)
             if not harnesses:
                 raise WorkflowError("this app plan uses a custom Spec Kit integration without an awd-builder sync adapter")
+            exclusions = ()
         else:
             plan = load_plan(plan_path)
             harnesses = workflow_harnesses(plan)
+            exclusions = workflow_sync_exclusions(plan)
 
         if harness not in harnesses:
             raise WorkflowError(
@@ -50,7 +53,10 @@ def run(args):
                 else resolve_active_agents_harness(target, harnesses, plan)
             )
             outputs, warnings = build_outputs(
-                target, harnesses, active_agents_harness=active_agents
+                target,
+                harnesses,
+                active_agents_harness=active_agents,
+                exclusions=exclusions,
             )
             print(f"Would switch active harness to {harness}")
             print(f"Would sync {len(outputs)} file(s) for: {', '.join(harnesses)}")
@@ -79,6 +85,7 @@ def run(args):
             force=args.force,
             reset=True,
             active_agents_harness=active_agents,
+            exclusions=exclusions,
         )
     except (WorkflowError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)

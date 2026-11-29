@@ -140,6 +140,7 @@ def validate_plan(plan):
                 f"'default_harness' must be one of the plan's harnesses: {', '.join(harnesses)}"
             )
     workflow_eval_exclusions(plan)
+    workflow_sync_exclusions(plan)
     if plan.get("model") is not None:
         if generator == "opencode":
             check_opencode_model(plan["model"], "'model'")
@@ -198,43 +199,58 @@ def check_opencode_model(value, where):
         )
 
 
-def workflow_eval_exclusions(plan):
-    """Return canonical route IDs excluded from this workflow's routing evals."""
-    settings = plan.get("evals", {})
+def workflow_route_exclusions(plan, section):
+    """Return canonical route exclusion patterns configured under a plan section."""
+    settings = plan.get(section, {})
     if settings is None:
         settings = {}
     if not isinstance(settings, dict):
-        raise WorkflowError("'evals' must be a mapping")
+        raise WorkflowError(f"'{section}' must be a mapping")
     if not all(isinstance(key, str) for key in settings):
-        raise WorkflowError("'evals' setting names must be strings")
+        raise WorkflowError(f"'{section}' setting names must be strings")
     unsupported = sorted(set(settings) - {"exclude"})
     if unsupported:
         raise WorkflowError(
-            f"unsupported 'evals' setting(s): {', '.join(map(str, unsupported))}; "
+            f"unsupported '{section}' setting(s): {', '.join(map(str, unsupported))}; "
             "currently supported: exclude"
         )
     exclusions = settings.get("exclude", [])
     if exclusions is None:
         exclusions = []
     if not isinstance(exclusions, list) or not all(isinstance(route, str) for route in exclusions):
-        raise WorkflowError("'evals.exclude' must be a list of routes such as skill/spec-kit")
+        raise WorkflowError(f"'{section}.exclude' must be a list of routes such as skill/spec-kit")
     invalid = [route for route in exclusions if not EVAL_ROUTE_PATTERN.fullmatch(route)]
     if invalid:
         raise WorkflowError(
-            "'evals.exclude' routes must use agent/<pattern>, "
+            f"'{section}.exclude' routes must use agent/<pattern>, "
             "skill/<pattern>, or command/<pattern> with lowercase kebab-case or * / ? wildcards; "
             f"invalid: {', '.join(map(str, invalid))}"
         )
     if len(set(exclusions)) != len(exclusions):
-        raise WorkflowError("'evals.exclude' must not contain duplicate routes")
+        raise WorkflowError(f"'{section}.exclude' must not contain duplicate routes")
     return tuple(exclusions)
 
 
-def is_eval_route_excluded(route, exclusions, *, include_routes=()):
+def workflow_eval_exclusions(plan):
+    """Return canonical route IDs excluded from this workflow's routing evals."""
+    return workflow_route_exclusions(plan, "evals")
+
+
+def workflow_sync_exclusions(plan):
+    """Return canonical route patterns excluded from syncing to harnesses."""
+    return workflow_route_exclusions(plan, "sync")
+
+
+def is_route_excluded(route, exclusions, *, include_routes=()):
     """Return True when a canonical route matches an exclusion pattern and is not explicitly included."""
     if route in include_routes:
         return False
     return any(fnmatchcase(route, pattern) for pattern in exclusions)
+
+
+def is_eval_route_excluded(route, exclusions, *, include_routes=()):
+    """Return True when a canonical route matches an exclusion pattern and is not explicitly included."""
+    return is_route_excluded(route, exclusions, include_routes=include_routes)
 
 
 def components(plan):

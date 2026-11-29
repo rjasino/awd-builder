@@ -75,6 +75,18 @@ python scripts/install.py
 
    To discard prior synced copies and rebuild from the current canonical workflow, preview with `awd-builder sync --reset --dry-run`, then run `awd-builder sync --reset`. Reset removes files recorded in the sync manifest (including local edits to those generated files), but leaves canonical `.agents/` files, overrides, memory, and untracked harness settings in place. Untracked files that collide with current outputs still block the reset unless `--force` is supplied.
 
+   To exclude canonical components from syncing to harnesses (such as third-party or draft skills), configure a denylist under `sync.exclude` in `workflow-plan.yaml` using canonical routes or `*` / `?` wildcard patterns:
+
+   ```yaml
+   sync:
+     exclude:
+       - skill/speckit-*
+       - agent/draft-*
+       - command/internal
+   ```
+
+   `sync.exclude` is respected by `sync`, `scaffold run`, `enhance`, and `switch`. If a previously synced component is later added to `sync.exclude`, run `awd-builder sync --reset` to remove its previously synced target files.
+
    To enhance one canonical file using a Markdown plan, run:
 
    ```
