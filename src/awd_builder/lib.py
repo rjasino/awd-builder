@@ -16,13 +16,19 @@ EVAL_ROUTE_PATTERN = re.compile(r"^(agent|skill|command)/(?:[a-z0-9*?]+(?:-[a-z0
 PLAN_FILE = "workflow-plan.yaml"
 APP_PLAN_FILE = "app-workflow-plan.yaml"
 EVAL_FILE = "evals/routing.yaml"
+STATE_FILE = ".awd-builder/state.json"
+STATE_GITIGNORE = f"/{STATE_FILE}"
 MEMORY_DIR = ".awd-builder/memory"
 MEMORY_FILE = f"{MEMORY_DIR}/memories.json"
 MEMORY_GITIGNORE = f"/{MEMORY_DIR}/"
 MEMORY_SKILL_NAME = "workflow-memory"
-CANONICAL_AGENTS = Path(".agents/agents")
-CANONICAL_COMMANDS = Path(".agents/commands")
-CANONICAL_SKILLS = Path(".agents/skills")
+CANONICAL_ROOT = Path(".awd-builder/canonical")
+CANONICAL_AGENTS = CANONICAL_ROOT / "agents"
+CANONICAL_COMMANDS = CANONICAL_ROOT / "commands"
+CANONICAL_SKILLS = CANONICAL_ROOT / "skills"
+LEGACY_CANONICAL_AGENTS = Path(".agents/agents")
+LEGACY_CANONICAL_COMMANDS = Path(".agents/commands")
+LEGACY_CANONICAL_SKILLS = Path(".agents/skills")
 ITEM_KINDS = ("agents", "skills", "commands")
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -53,17 +59,17 @@ TOOLS = {
         "label": "Codex",
         "cli": "codex",
         "skills_agent": "codex",
-        "agents_dir": CANONICAL_AGENTS.as_posix(),
-        "commands_dir": CANONICAL_COMMANDS.as_posix(),
-        "skills_dir": CANONICAL_SKILLS.as_posix(),
+        "agents_dir": LEGACY_CANONICAL_AGENTS.as_posix(),
+        "commands_dir": LEGACY_CANONICAL_COMMANDS.as_posix(),
+        "skills_dir": LEGACY_CANONICAL_SKILLS.as_posix(),
     },
     "antigravity": {
         "label": "Google Antigravity",
         "cli": "agy",
         "skills_agent": "antigravity",
-        "agents_dir": CANONICAL_AGENTS.as_posix(),
-        "commands_dir": CANONICAL_COMMANDS.as_posix(),
-        "skills_dir": CANONICAL_SKILLS.as_posix(),
+        "agents_dir": LEGACY_CANONICAL_AGENTS.as_posix(),
+        "commands_dir": LEGACY_CANONICAL_COMMANDS.as_posix(),
+        "skills_dir": LEGACY_CANONICAL_SKILLS.as_posix(),
     },
 }
 # Keep HARNESS_NAMES as the Spec Kit/app integration set. Workflow plans have
@@ -77,6 +83,8 @@ HARNESS_NAMES = (
     "cursor",
 )
 WORKFLOW_HARNESS_NAMES = (*HARNESS_NAMES, "antigravity")
+HARNESS_ALIASES = {"agy": "antigravity"}
+AGENTS_DIR_HARNESSES = ("antigravity", "opencode", "codex", "github-copilot", "pi")
 GENERATOR_NAMES = tuple(TOOLS)
 EVAL_HARNESS_NAMES = ("opencode", "claude-code", "codex", "antigravity")
 ANTIGRAVITY_AGENT_MODELS = ("inherit", "flash", "pro")
@@ -124,6 +132,13 @@ def validate_plan(plan):
     generator = workflow_generator(plan)
     if generator not in GENERATOR_NAMES:
         raise WorkflowError(f"'generator' must be one of: {', '.join(GENERATOR_NAMES)}")
+    default_harness = plan.get("default_harness")
+    if default_harness is not None:
+        normalized_default = normalize_harness_name(default_harness)
+        if not isinstance(default_harness, str) or normalized_default not in harnesses:
+            raise WorkflowError(
+                f"'default_harness' must be one of the plan's harnesses: {', '.join(harnesses)}"
+            )
     workflow_eval_exclusions(plan)
     if plan.get("model") is not None:
         if generator == "opencode":
@@ -251,6 +266,85 @@ def workflow_harnesses(plan):
 def workflow_generator(plan):
     """Return the CLI used to author canonical components."""
     return plan.get("generator") or plan.get("tool") or "claude-code"
+
+
+def normalize_harness_name(name):
+    """Map CLI aliases (such as 'agy') to canonical harness names."""
+    if not isinstance(name, str):
+        return name
+    cleaned = name.strip()
+    return HARNESS_ALIASES.get(cleaned, cleaned)
+
+
+def load_state(target):
+    """Load local awd-builder runtime state from .awd-builder/state.json."""
+    path = Path(target) / STATE_FILE
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise WorkflowError(f"could not read state file {path}: {error}") from error
+    if not isinstance(data, dict):
+        raise WorkflowError(f"invalid state file: {path}")
+    return data
+
+
+def save_state(target, state):
+    """Persist local awd-builder runtime state to .awd-builder/state.json."""
+    path = Path(target) / STATE_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+
+def resolve_active_harness(target, harnesses, plan=None):
+    """Determine the active harness from local state, plan default, or harness list."""
+    state = load_state(target)
+    active = state.get("active_harness")
+    if isinstance(active, str):
+        normalized = normalize_harness_name(active)
+        if normalized in harnesses:
+            return normalized
+    if plan and plan.get("default_harness") is not None:
+        normalized_default = normalize_harness_name(plan["default_harness"])
+        if normalized_default in harnesses:
+            return normalized_default
+    return harnesses[0] if harnesses else None
+
+
+def resolve_active_agents_harness(target, harnesses, plan=None):
+    """Return the active harness responsible for shared `.agents/` outputs, if any."""
+    active = resolve_active_harness(target, harnesses, plan)
+    if active in AGENTS_DIR_HARNESSES:
+        return active
+    for harness in harnesses:
+        if harness in AGENTS_DIR_HARNESSES:
+            return harness
+    return None
+
+
+def ensure_gitignore_rules(target, rules_with_comments):
+    """Add ignore rules to .gitignore without replacing existing project rules."""
+    path = Path(target) / ".gitignore"
+    existing = path.read_text(encoding="utf-8") if path.exists() else ""
+    existing_rules = {line.strip() for line in existing.splitlines()}
+    additions = []
+    for comment, rule in rules_with_comments:
+        variants = (
+            rule,
+            rule.rstrip("/"),
+            rule.lstrip("/"),
+            rule.lstrip("/").rstrip("/"),
+        )
+        if any(variant in existing_rules for variant in variants):
+            continue
+        additions.append(f"{comment}\n{rule}\n")
+        existing_rules.add(rule)
+    if not additions:
+        return False
+    separator = "" if not existing or existing.endswith(("\n", "\r")) else "\n"
+    path.write_text(existing + separator + "".join(additions), encoding="utf-8")
+    return True
 
 
 def find_executable(name):

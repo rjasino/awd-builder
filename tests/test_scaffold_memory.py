@@ -77,7 +77,8 @@ class MemoryScaffoldTests(unittest.TestCase):
             self.assertTrue(ensure_gitignore(target))
             result = ignore.read_text(encoding="utf-8")
             self.assertIn("# keep me\n*.log", result)
-            self.assertTrue(result.endswith(f"{MEMORY_GITIGNORE}\n"))
+            self.assertIn(f"{MEMORY_GITIGNORE}\n", result)
+            self.assertIn("/.awd-builder/state.json\n", result)
             self.assertFalse(ensure_gitignore(target))
 
     def test_dry_run_does_not_create_memory_files_or_gitignore(self):
@@ -97,7 +98,7 @@ class MemoryScaffoldTests(unittest.TestCase):
             "claude-code",
         )
         self.assertIn("workflow-memory", prompt)
-        self.assertIn(".agents/skills/workflow-memory/SKILL.md", prompt)
+        self.assertIn("workflow-memory", prompt)
         self.assertIn("ask the user whether it should be saved", prompt)
         self.assertIn("Never save anything without explicit approval", prompt)
 
@@ -229,7 +230,7 @@ class MemoryScaffoldTests(unittest.TestCase):
         for generator in ("codex", "antigravity"):
             with self.subTest(generator=generator), tempfile.TemporaryDirectory() as temp:
                 target = Path(temp)
-                skills_dir = target / CANONICAL_SKILLS
+                skills_dir = target / ".agents/skills"
                 for helper in ("skill-creator", "command-creator"):
                     (skills_dir / helper).mkdir(parents=True)
                 plan = {
@@ -260,7 +261,7 @@ class MemoryScaffoldTests(unittest.TestCase):
                     scaffold(plan, target, dry_run=False)
 
                 agent.assert_called_once()
-                sync.assert_called_once_with(target, [generator])
+                sync.assert_called_once_with(target, [generator], active_agents_harness=generator)
                 self.assertTrue((target / CANONICAL_AGENTS / "planner.md").is_file())
 
 

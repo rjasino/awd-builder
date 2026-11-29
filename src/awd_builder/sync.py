@@ -1,23 +1,31 @@
-"""Sync canonical `.agents` workflow components to selected agent harnesses."""
+"""Sync canonical `.awd-builder/canonical` workflow components to selected agent harnesses."""
 
 import hashlib
 import json
 import re
+import shutil
 import sys
 from pathlib import Path, PureWindowsPath
 
 import yaml
 
 from .lib import (
+    AGENTS_DIR_HARNESSES,
+    ANTIGRAVITY_AGENT_MODELS,
     APP_PLAN_FILE,
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
+    CANONICAL_ROOT,
     CANONICAL_SKILLS,
+    LEGACY_CANONICAL_AGENTS,
+    LEGACY_CANONICAL_COMMANDS,
+    LEGACY_CANONICAL_SKILLS,
     NAME_PATTERN,
     PLAN_FILE,
     WorkflowError,
     check_opencode_model,
     load_plan,
+    resolve_active_agents_harness,
     workflow_harnesses,
 )
 
@@ -41,6 +49,19 @@ OPENCODE_DEPRECATED_AGENT_FIELDS = {
     "disable",
     "maxSteps",
 }
+ANTIGRAVITY_AGENT_FIELDS = {
+    "description",
+    "tools",
+    "mainAgent",
+    "subagent",
+    "model",
+    "commandExecutionPolicy",
+    "mcpServers",
+    "skills",
+    "plugins",
+}
+ANTIGRAVITY_EXECUTION_POLICIES = {"off", "auto", "eager", "sandbox"}
+LEGACY_EXTERNAL_SKILL_NAMES = {"skill-creator", "command-creator"}
 SPEC_KIT_INTEGRATIONS = {
     "opencode": "opencode",
     "claude-code": "claude",
@@ -180,7 +201,49 @@ def _agent_overrides(target, harness, source):
             f"agent override {path} cannot set 'developer_instructions'; "
             "instructions come from the canonical agent body"
         )
+    if harness == "antigravity":
+        _validate_antigravity_overrides(overrides, path)
     return overrides
+
+
+def _validate_antigravity_overrides(overrides, path):
+    unsupported = sorted(set(overrides) - ANTIGRAVITY_AGENT_FIELDS)
+    if unsupported:
+        raise WorkflowError(
+            f"agent override {path} has unsupported Antigravity fields: "
+            f"{', '.join(unsupported)}"
+        )
+    model = overrides.get("model")
+    if model is not None and model not in ANTIGRAVITY_AGENT_MODELS:
+        raise WorkflowError(
+            f"agent override {path} 'model' must be one of: "
+            f"{', '.join(ANTIGRAVITY_AGENT_MODELS)}"
+        )
+    policy = overrides.get("commandExecutionPolicy")
+    if policy is not None and policy not in ANTIGRAVITY_EXECUTION_POLICIES:
+        raise WorkflowError(
+            f"agent override {path} 'commandExecutionPolicy' must be one of: "
+            f"{', '.join(sorted(ANTIGRAVITY_EXECUTION_POLICIES))}"
+        )
+    for flag in ("mainAgent", "subagent"):
+        value = overrides.get(flag)
+        if value is not None and not isinstance(value, bool):
+            raise WorkflowError(f"agent override {path} '{flag}' must be a boolean")
+    for list_field in ("tools", "skills", "plugins"):
+        value = overrides.get(list_field)
+        if value is not None and (
+            not isinstance(value, list) or not all(isinstance(item, str) for item in value)
+        ):
+            raise WorkflowError(
+                f"agent override {path} '{list_field}' must be a list of strings"
+            )
+    mcp_servers = overrides.get("mcpServers")
+    if mcp_servers is not None and (
+        not isinstance(mcp_servers, list) or not all(isinstance(item, dict) for item in mcp_servers)
+    ):
+        raise WorkflowError(
+            f"agent override {path} 'mcpServers' must be a list of mappings"
+        )
 
 
 def _merge_metadata(metadata, overrides):
@@ -260,6 +323,13 @@ def _agent_output(harness, source, overrides=None):
         return Path(".cursor/agents") / f"{name}.md", _yaml_frontmatter(
             _merge_metadata(fields, overrides), body
         )
+    if harness == "antigravity":
+        fields = {"name": name, "description": description}
+        if model:
+            fields["model"] = model
+        return Path(".agents/agents") / f"{name}.md", _yaml_frontmatter(
+            _merge_metadata(fields, overrides), body
+        )
     return _fallback_skill("agent", name, description, body, overrides)
 
 
@@ -296,11 +366,14 @@ def _skill_outputs(harness, source_dir):
         destination_root = Path(".claude/skills")
     elif harness == "cursor":
         destination_root = Path(".cursor/skills")
+    elif harness in AGENTS_DIR_HARNESSES:
+        destination_root = Path(".agents/skills")
     else:
-        # OpenCode, Codex, Copilot and Pi discover skills in `.agents/skills`.
         return {}
 
     outputs = {}
+    if not source_dir.is_dir():
+        return outputs
     for source in source_dir.rglob("*"):
         if source.is_file():
             destination = destination_root / source.relative_to(source_dir)
@@ -313,29 +386,48 @@ def _skill_outputs(harness, source_dir):
     return outputs
 
 
-def build_outputs(target, harnesses):
+def build_outputs(target, harnesses, *, active_agents_harness=None):
     outputs = {}
     warnings = []
     skills_dir = target / CANONICAL_SKILLS
+    agents_dir = target / CANONICAL_AGENTS
+    commands_dir = target / CANONICAL_COMMANDS
     fallback_skills = {}
+    if active_agents_harness is None:
+        active_agents_harness = resolve_active_agents_harness(target, harnesses)
+
     for harness in harnesses:
-        if harness == "antigravity":
+        is_active_agents = harness == active_agents_harness
+        if harness == "antigravity" and not is_active_agents:
             warnings.append(
-                "antigravity: canonical .agents/agents and .agents/skills are native; no copies created"
+                f"antigravity: skipped .agents/ outputs because '{active_agents_harness}' is the active "
+                ".agents/ harness (run 'awd-builder switch antigravity' to activate)"
             )
         else:
-            for source in sorted((target / CANONICAL_AGENTS).glob("*.md")):
+            agent_sources = sorted(agents_dir.glob("*.md")) if agents_dir.is_dir() else []
+            for source in agent_sources:
                 overrides = _agent_overrides(target, harness, source)
                 destination, content = _agent_output(harness, source, overrides)
-                outputs[destination] = content.encode("utf-8")
                 if harness == "pi":
                     warnings.append(
                         f"{harness}: agent '{source.stem}' exported as a skill fallback; isolated subagent/model behavior is not preserved"
                     )
-                    fallback_skills[destination.relative_to(CANONICAL_SKILLS)] = content.encode("utf-8")
+                    if not is_active_agents:
+                        warnings.append(
+                            f"pi: skipped .agents/skills/awd-agent-{source.stem} because '{active_agents_harness}' is the active .agents/ harness"
+                        )
+                        continue
+                    fallback_skills[destination.relative_to(LEGACY_CANONICAL_SKILLS)] = content.encode("utf-8")
+                outputs[destination] = content.encode("utf-8")
 
-        for source in sorted((target / CANONICAL_COMMANDS).glob("*.md")):
+        command_sources = sorted(commands_dir.glob("*.md")) if commands_dir.is_dir() else []
+        for source in command_sources:
             destination, content = _command_output(harness, source)
+            if harness in ("codex", "antigravity") and not is_active_agents:
+                warnings.append(
+                    f"{harness}: skipped .agents/skills/awd-command-{source.stem} because '{active_agents_harness}' is the active .agents/ harness"
+                )
+                continue
             outputs[destination] = content.encode("utf-8")
             if harness == "codex":
                 warnings.append(f"{harness}: command '{source.stem}' exported as a skill fallback")
@@ -356,14 +448,17 @@ def build_outputs(target, harnesses):
             elif harness == "github-copilot":
                 warnings.append(f"{harness}: command '{source.stem}' exported as a prompt file, not a slash command")
                 try:
-                    relative = destination.relative_to(CANONICAL_SKILLS)
+                    relative = destination.relative_to(LEGACY_CANONICAL_SKILLS)
                 except ValueError:
                     pass
                 else:
                     fallback_skills[relative] = content.encode("utf-8")
 
     for harness in harnesses:
+        if harness in AGENTS_DIR_HARNESSES and harness != active_agents_harness:
+            continue
         outputs.update(_skill_outputs(harness, skills_dir))
+    for harness in harnesses:
         if harness in ("claude-code", "cursor"):
             root = Path(".claude/skills") if harness == "claude-code" else Path(".cursor/skills")
             for relative, content in fallback_skills.items():
@@ -436,11 +531,71 @@ def adopt_existing_files(target, relative_paths):
     manifest_path.write_text(json.dumps({"version": 1, "files": updated}, indent=2) + "\n", encoding="utf-8")
 
 
-def sync_workflow(target, harnesses, *, force=False, reset=False):
+def ensure_canonical_layout(target, *, dry_run=False):
+    """Migrate legacy `.agents/` canonical workflow files to `.awd-builder/canonical/` once."""
+    target = Path(target).resolve()
+    canonical_root = target / CANONICAL_ROOT
+    if canonical_root.exists():
+        return False
+
+    legacy_dirs = (
+        (LEGACY_CANONICAL_AGENTS, CANONICAL_AGENTS),
+        (LEGACY_CANONICAL_COMMANDS, CANONICAL_COMMANDS),
+        (LEGACY_CANONICAL_SKILLS, CANONICAL_SKILLS),
+    )
+    if not any((target / legacy_dir).is_dir() for legacy_dir, _ in legacy_dirs):
+        return False
+
+    if dry_run:
+        print(f"Would migrate legacy .agents/ canonical files to {CANONICAL_ROOT.as_posix()}")
+        return True
+
+    adopted = []
+    for legacy_rel, canonical_rel in legacy_dirs:
+        src_dir = target / legacy_rel
+        dst_dir = target / canonical_rel
+        if not src_dir.is_dir():
+            continue
+        if legacy_rel == LEGACY_CANONICAL_SKILLS:
+            for entry in sorted(src_dir.iterdir()):
+                if not entry.is_dir():
+                    continue
+                if entry.name.startswith(("awd-agent-", "awd-command-")):
+                    for file_path in entry.rglob("*"):
+                        if file_path.is_file():
+                            adopted.append(file_path.relative_to(target).as_posix())
+                    continue
+                if entry.name in LEGACY_EXTERNAL_SKILL_NAMES:
+                    continue
+                dst_skill = dst_dir / entry.name
+                dst_skill.mkdir(parents=True, exist_ok=True)
+                for file_path in entry.rglob("*"):
+                    if file_path.is_file():
+                        rel = file_path.relative_to(entry)
+                        target_file = dst_skill / rel
+                        target_file.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(file_path, target_file)
+                        adopted.append(file_path.relative_to(target).as_posix())
+        else:
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            for file_path in sorted(src_dir.glob("*.md")):
+                if file_path.is_file():
+                    shutil.copyfile(file_path, dst_dir / file_path.name)
+                    adopted.append(file_path.relative_to(target).as_posix())
+
+    adopt_existing_files(target, adopted)
+    print(f"  migrated legacy .agents/ canonical files to {CANONICAL_ROOT.as_posix()}")
+    return True
+
+
+def sync_workflow(target, harnesses, *, force=False, reset=False, active_agents_harness=None):
     """Materialize canonical components, refusing to overwrite unmanaged edits."""
     target = Path(target).resolve()
+    ensure_canonical_layout(target)
     try:
-        outputs, warnings = build_outputs(target, harnesses)
+        outputs, warnings = build_outputs(
+            target, harnesses, active_agents_harness=active_agents_harness
+        )
     except OSError as error:
         raise WorkflowError(f"could not read canonical workflow files in {target}: {error}") from error
     manifest_path = target / SYNC_MANIFEST
@@ -465,7 +620,7 @@ def sync_workflow(target, harnesses, *, force=False, reset=False):
     if conflicts:
         raise WorkflowError(
             "sync would overwrite unmanaged or locally modified files: "
-            f"{', '.join(conflicts)} (edit the canonical .agents source, or rerun with --force)"
+            f"{', '.join(conflicts)} (edit the canonical .awd-builder/canonical source, or rerun with --force)"
         )
 
     if reset:
@@ -513,11 +668,16 @@ def run(args):
             harnesses = app_harnesses(plan)
             if not harnesses:
                 raise WorkflowError("this app plan uses a custom Spec Kit integration without an awd-builder sync adapter")
+            active_agents_harness = resolve_active_agents_harness(target, harnesses)
         else:
             plan = load_plan(plan_path)
             harnesses = workflow_harnesses(plan)
+            active_agents_harness = resolve_active_agents_harness(target, harnesses, plan)
         if args.dry_run:
-            outputs, warnings = build_outputs(target, harnesses)
+            ensure_canonical_layout(target, dry_run=True)
+            outputs, warnings = build_outputs(
+                target, harnesses, active_agents_harness=active_agents_harness
+            )
             if args.reset:
                 managed_outputs = _manifest_outputs(target, _load_manifest(target / SYNC_MANIFEST))
                 print(f"Would reset {len(managed_outputs)} manifest-tracked output path(s):")
@@ -528,7 +688,13 @@ def run(args):
             for warning in dict.fromkeys(warnings):
                 print(f"  warning: {warning}")
             return 0
-        sync_workflow(target, harnesses, force=args.force, reset=args.reset)
+        sync_workflow(
+            target,
+            harnesses,
+            force=args.force,
+            reset=args.reset,
+            active_agents_harness=active_agents_harness,
+        )
     except (WorkflowError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -536,7 +702,7 @@ def run(args):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("sync", help="sync canonical .agents workflow files to selected harnesses")
+    parser = subparsers.add_parser("sync", help="sync canonical .awd-builder/canonical workflow files to selected harnesses")
     parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
     parser.add_argument("--plan", default=PLAN_FILE, help="workflow plan file (use app-workflow-plan.yaml for app plans)")
     parser.add_argument("--force", action="store_true", help="overwrite unmanaged or locally modified target files")

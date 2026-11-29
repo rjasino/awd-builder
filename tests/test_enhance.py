@@ -16,8 +16,8 @@ class EnhanceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.target = Path(self.temp.name)
-        (self.target / ".agents/agents").mkdir(parents=True)
-        (self.target / ".agents/agents/planner.md").write_text(
+        (self.target / ".awd-builder/canonical/agents").mkdir(parents=True)
+        (self.target / ".awd-builder/canonical/agents/planner.md").write_text(
             "---\nname: planner\ndescription: Plans work\n---\n\nPlan carefully.\n",
             encoding="utf-8",
         )
@@ -36,7 +36,7 @@ class EnhanceTests(unittest.TestCase):
     def make_args(self, **overrides):
         values = {
             "path": str(self.target),
-            "file": ".agents/agents/planner.md",
+            "file": ".awd-builder/canonical/agents/planner.md",
             "instructions": "enhancement.md",
             "workflow_plan": "workflow-plan.yaml",
             "dry_run": False,
@@ -54,10 +54,12 @@ class EnhanceTests(unittest.TestCase):
         call = run_agent.call_args
         self.assertEqual(call[0][0], "opencode")
         self.assertIn("Add concrete acceptance criteria.", call[0][1])
-        self.assertIn(".agents/agents/planner.md", call[0][1])
+        self.assertIn(".awd-builder/canonical/agents/planner.md", call[0][1])
         self.assertEqual(call[1]["model"], "opencode/test-model")
         self.assertTrue(call[1]["write"])
-        sync_workflow.assert_called_once_with(self.target.resolve(), ["opencode", "claude-code"])
+        sync_workflow.assert_called_once_with(
+            self.target.resolve(), ["opencode", "claude-code"], active_agents_harness="opencode"
+        )
 
     @patch("awd_builder.enhance.sync_workflow")
     @patch("awd_builder.enhance.run_agent")

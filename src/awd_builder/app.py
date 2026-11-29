@@ -16,11 +16,12 @@ from .lib import (
     check_folders,
     find_executable,
     load_yaml,
+    resolve_active_agents_harness,
     run_checked,
     write_template,
 )
 from .scaffold import print_step
-from .sync import SPEC_KIT_INTEGRATIONS, sync_workflow
+from .sync import SPEC_KIT_INTEGRATIONS, ensure_canonical_layout, sync_workflow
 
 SPECKIT_PACKAGE = "specify-cli"
 SPECKIT_EXTENSIONS = ("assess", "bug")
@@ -250,9 +251,14 @@ def scaffold(plan, target, dry_run):
     if harnesses:
         print_step("Sync harnesses")
         if dry_run:
-            print(f"  would sync canonical .agents files for: {', '.join(harnesses)}")
+            print(f"  would sync canonical .awd-builder/canonical files for: {', '.join(harnesses)}")
         else:
-            sync_workflow(target, harnesses)
+            ensure_canonical_layout(target)
+            sync_workflow(
+                target,
+                harnesses,
+                active_agents_harness=resolve_active_agents_harness(target, harnesses),
+            )
 
 
 def run_init(args):

@@ -40,7 +40,7 @@ class SyncTests(unittest.TestCase):
             harnesses = ("opencode", "claude-code", "codex", "github-copilot", "pi", "cursor")
 
             with redirect_stdout(StringIO()):
-                sync_workflow(target, harnesses)
+                sync_workflow(target, harnesses, active_agents_harness="pi")
 
             expected = (
                 ".opencode/agents/planner.md",
@@ -53,7 +53,6 @@ class SyncTests(unittest.TestCase):
                 ".cursor/skills/workflow-memory/SKILL.md",
                 ".github/prompts/review.prompt.md",
                 ".pi/prompts/review.md",
-                ".agents/skills/awd-command-review/SKILL.md",
             )
             for relative in expected:
                 with self.subTest(path=relative):
@@ -68,25 +67,36 @@ class SyncTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_canonical_workflow(target)
+            canonical_agent = target / CANONICAL_AGENTS / "planner.md"
+            canonical_agent.write_text(
+                "---\nname: planner\ndescription: Plans features\nmodel: pro\n---\n\nPlan work carefully.\n",
+                encoding="utf-8",
+            )
 
             with redirect_stdout(StringIO()) as output:
                 sync_workflow(target, ["antigravity"])
 
             command_skill = target / ".agents/skills/awd-command-review/SKILL.md"
             self.assertTrue(command_skill.is_file())
-            self.assertIn("name: \"awd-command-review\"", command_skill.read_text(encoding="utf-8"))
+            self.assertIn('name: "awd-command-review"', command_skill.read_text(encoding="utf-8"))
             self.assertIn("Review $ARGUMENTS.", command_skill.read_text(encoding="utf-8"))
             self.assertFalse((target / ".agents/skills/awd-agent-planner").exists())
             self.assertFalse((target / ".antigravity/agents").exists())
             self.assertTrue((target / ".agents/agents/planner.md").is_file())
             self.assertTrue((target / ".agents/skills/workflow-memory/SKILL.md").is_file())
-            self.assertIn("canonical .agents/agents and .agents/skills are native", output.getvalue())
             self.assertIn("does not document command-style placeholder expansion", output.getvalue())
 
             manifest = json.loads(
                 (target / ".awd-builder/sync-manifest.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(set(manifest["files"]), {".agents/skills/awd-command-review/SKILL.md"})
+            self.assertEqual(
+                set(manifest["files"]),
+                {
+                    ".agents/agents/planner.md",
+                    ".agents/skills/workflow-memory/SKILL.md",
+                    ".agents/skills/awd-command-review/SKILL.md",
+                },
+            )
 
     def test_sync_is_repeatable_and_refuses_to_overwrite_unmanaged_files(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -193,7 +203,7 @@ class SyncTests(unittest.TestCase):
             target = Path(temp)
             self.make_canonical_workflow(target)
             manifest = target / ".awd-builder/sync-manifest.json"
-            manifest.parent.mkdir(parents=True)
+            manifest.parent.mkdir(parents=True, exist_ok=True)
             manifest.write_text('{"version":1,"files":{"../outside":"hash"}}\n', encoding="utf-8")
 
             with self.assertRaisesRegex(WorkflowError, "invalid sync manifest output path"):
@@ -303,6 +313,108 @@ class SyncTests(unittest.TestCase):
             override.write_text("developer_instructions: Replace canonical instructions\n", encoding="utf-8")
             with self.assertRaisesRegex(WorkflowError, "developer_instructions"):
                 sync_workflow(target, ["codex"])
+
+    def test_antigravity_overrides_apply_to_synced_agents_and_validate_fields(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            override = target / ".awd-builder/overrides/antigravity/agents/planner.yaml"
+            override.parent.mkdir(parents=True)
+            override.write_text(
+                "mainAgent: true\n"
+                "subagent: true\n"
+                "model: flash\n"
+                "commandExecutionPolicy: sandbox\n"
+                "tools:\n"
+                "  - view_file\n"
+                "  - grep_search\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["antigravity"])
+
+            synced = (target / ".agents/agents/planner.md").read_text(encoding="utf-8")
+            self.assertIn("mainAgent: true", synced)
+            self.assertIn("subagent: true", synced)
+            self.assertIn('model: "flash"', synced)
+            self.assertIn('commandExecutionPolicy: "sandbox"', synced)
+            self.assertIn('tools: ["view_file", "grep_search"]', synced)
+            self.assertIn("Plan work carefully.", synced)
+
+            canonical = (target / CANONICAL_AGENTS / "planner.md").read_text(encoding="utf-8")
+            self.assertNotIn("commandExecutionPolicy", canonical)
+
+            for bad_content, message in (
+                ("unknown_field: true\n", "unsupported Antigravity fields"),
+                ("model: invalid-tier\n", "inherit, flash, pro"),
+                ("commandExecutionPolicy: yolo\n", "commandExecutionPolicy"),
+                ("subagent: \"yes\"\n", "boolean"),
+                ("tools: view_file\n", "list of strings"),
+            ):
+                with self.subTest(bad_content=bad_content):
+                    override.write_text(bad_content, encoding="utf-8")
+                    with self.assertRaisesRegex(WorkflowError, message):
+                        sync_workflow(target, ["antigravity"])
+
+    def test_switch_command_updates_state_and_replaces_agents_dir_outputs(self):
+        from awd_builder.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            (target / CANONICAL_AGENTS / "planner.md").write_text(
+                "---\nname: planner\ndescription: Plans features\n---\n\nPlan work carefully.\n",
+                encoding="utf-8",
+            )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\ngenerator: codex\nharnesses: [antigravity, pi]\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["switch", "antigravity", str(target)]), 0)
+
+            self.assertTrue((target / ".agents/agents/planner.md").is_file())
+            self.assertTrue((target / ".agents/skills/awd-command-review/SKILL.md").is_file())
+            self.assertFalse((target / ".agents/skills/awd-agent-planner/SKILL.md").exists())
+            state = json.loads((target / ".awd-builder/state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["active_harness"], "antigravity")
+            self.assertIn("/.awd-builder/state.json", (target / ".gitignore").read_text(encoding="utf-8"))
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["switch", "pi", str(target)]), 0)
+
+            self.assertFalse((target / ".agents/agents/planner.md").exists())
+            self.assertFalse((target / ".agents/skills/awd-command-review/SKILL.md").exists())
+            self.assertTrue((target / ".agents/skills/awd-agent-planner/SKILL.md").is_file())
+            self.assertTrue((target / ".pi/prompts/review.md").is_file())
+            state = json.loads((target / ".awd-builder/state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["active_harness"], "pi")
+
+    def test_legacy_agents_project_migrates_to_canonical_and_syncs_cleanly(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            (target / ".agents/agents").mkdir(parents=True)
+            (target / ".agents/agents/planner.md").write_text(
+                "---\nname: planner\ndescription: Plans features\n---\n\nPlan work carefully.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/skills/custom-skill").mkdir(parents=True)
+            (target / ".agents/skills/custom-skill/SKILL.md").write_text(
+                "---\nname: custom-skill\ndescription: Custom\n---\n\nDo custom.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/skills/awd-command-old").mkdir(parents=True)
+            (target / ".agents/skills/awd-command-old/SKILL.md").write_text("old", encoding="utf-8")
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["antigravity"])
+
+            self.assertTrue((target / ".awd-builder/canonical/agents/planner.md").is_file())
+            self.assertTrue((target / ".awd-builder/canonical/skills/custom-skill/SKILL.md").is_file())
+            self.assertFalse((target / ".awd-builder/canonical/skills/awd-command-old").exists())
+            self.assertTrue((target / ".agents/agents/planner.md").is_file())
 
 
 if __name__ == "__main__":

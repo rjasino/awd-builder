@@ -33,19 +33,19 @@ class EvalResultTests(unittest.TestCase):
             "name: sample\ntool: opencode\nagents:\n  - name: planner\n    description: Stale plan description\n",
             encoding="utf-8",
         )
-        canonical_agent = target / ".agents/agents/planner.md"
+        canonical_agent = target / ".awd-builder/canonical/agents/planner.md"
         canonical_agent.parent.mkdir(parents=True)
         canonical_agent.write_text(
             "---\nname: planner\ndescription: Current canonical planner description\n---\n\nPlan work.\n",
             encoding="utf-8",
         )
-        canonical_skill = target / ".agents/skills/triage/SKILL.md"
+        canonical_skill = target / ".awd-builder/canonical/skills/triage/SKILL.md"
         canonical_skill.parent.mkdir(parents=True)
         canonical_skill.write_text(
             "---\nname: Triage helper\ndescription: Current canonical triage description\n---\n\nTriage.\n",
             encoding="utf-8",
         )
-        canonical_command = target / ".agents/commands/review.md"
+        canonical_command = target / ".awd-builder/canonical/commands/review.md"
         canonical_command.parent.mkdir(parents=True)
         canonical_command.write_text(
             "---\nname: review\ndescription: Review changes\n---\n\nReview.\n",
@@ -80,7 +80,7 @@ class EvalResultTests(unittest.TestCase):
         return SimpleNamespace(**values)
 
     def write_canonical_agent(self, target):
-        agent = target / ".agents/agents/planner.md"
+        agent = target / ".awd-builder/canonical/agents/planner.md"
         agent.parent.mkdir(parents=True, exist_ok=True)
         agent.write_text(
             "---\nname: planner\ndescription: Canonical planner\n---\n\nPlan work.\n",
@@ -176,7 +176,7 @@ class EvalResultTests(unittest.TestCase):
                 target=target,
             )
 
-            canonical_agent = target / ".agents/agents/planner.md"
+            canonical_agent = target / ".awd-builder/canonical/agents/planner.md"
             canonical_agent.write_text(
                 canonical_agent.read_text(encoding="utf-8").replace(
                     "Current canonical planner description", "Updated planner description"
@@ -197,7 +197,7 @@ class EvalResultTests(unittest.TestCase):
             def analyze(_tool, _prompt, cwd, **_kwargs):
                 workspace = Path(cwd)
                 observed_workspace["root"] = workspace
-                observed_workspace["agent"] = (workspace / ".agents/agents/planner.md").is_file()
+                observed_workspace["agent"] = (workspace / ".awd-builder/canonical/agents/planner.md").is_file()
                 observed_workspace["results"] = (workspace / "evals/results.json").is_file()
                 observed_workspace["opencode"] = (workspace / ".opencode").exists()
                 return 0, analysis, ""
@@ -234,7 +234,7 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            spec_kit_skill = target / ".agents/skills/spec-kit/SKILL.md"
+            spec_kit_skill = target / ".awd-builder/canonical/skills/spec-kit/SKILL.md"
             spec_kit_skill.parent.mkdir(parents=True)
             spec_kit_skill.write_text(
                 "---\nname: Spec Kit\ndescription: Scaffolds Spec Kit application workflows\n---\n\nUse Spec Kit.\n",
@@ -268,13 +268,13 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            spec_kit_skill = target / ".agents/skills/spec-kit/SKILL.md"
+            spec_kit_skill = target / ".awd-builder/canonical/skills/spec-kit/SKILL.md"
             spec_kit_skill.parent.mkdir(parents=True)
             spec_kit_skill.write_text(
                 "---\nname: Spec Kit\ndescription: Spec Kit workflow\n---\n\nUse Spec Kit.\n",
                 encoding="utf-8",
             )
-            eval_creator = target / ".agents/skills/eval-creator/SKILL.md"
+            eval_creator = target / ".awd-builder/canonical/skills/eval-creator/SKILL.md"
             eval_creator.parent.mkdir(parents=True)
             eval_creator.write_text(
                 "---\nname: eval-creator\ndescription: Creates routing evals\n---\n\nCreate evals.\n",
@@ -298,7 +298,7 @@ class EvalResultTests(unittest.TestCase):
                     plan,
                     include_routes=("skill/eval-creator",),
                 )
-                skills = workspace / ".agents/skills"
+                skills = workspace / ".awd-builder/canonical/skills"
                 self.assertTrue((skills / "triage/SKILL.md").is_file())
                 self.assertTrue((skills / "eval-creator/SKILL.md").is_file())
                 self.assertFalse((skills / "spec-kit/SKILL.md").exists())
@@ -314,7 +314,7 @@ class EvalResultTests(unittest.TestCase):
                 ("speckit-plan", "Spec Kit plan"),
                 ("awd-custom", "AWD helper"),
             ):
-                skill_file = target / f".agents/skills/{skill_name}/SKILL.md"
+                skill_file = target / f".awd-builder/canonical/skills/{skill_name}/SKILL.md"
                 skill_file.parent.mkdir(parents=True)
                 skill_file.write_text(
                     f"---\nname: {skill_name}\ndescription: {desc}\n---\n\nBody.\n",
@@ -336,7 +336,7 @@ class EvalResultTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as workspace_dir:
                 workspace = Path(workspace_dir)
                 _populate_eval_workspace(target, workspace, plan)
-                skills = workspace / ".agents/skills"
+                skills = workspace / ".awd-builder/canonical/skills"
                 self.assertTrue((skills / "triage/SKILL.md").is_file())
                 self.assertFalse((skills / "speckit-specify/SKILL.md").exists())
                 self.assertFalse((skills / "speckit-plan/SKILL.md").exists())
@@ -388,7 +388,7 @@ class EvalResultTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as workspace_dir:
                 workspace = Path(workspace_dir)
                 _populate_eval_workspace(target, workspace, plan)
-                copied_skills = workspace / ".agents/skills"
+                copied_skills = workspace / ".awd-builder/canonical/skills"
                 self.assertTrue((copied_skills / "triage/SKILL.md").is_file())
                 self.assertFalse((copied_skills / "awd-command-review").exists())
                 self.assertFalse((copied_skills / "awd-agent-planner").exists())
@@ -405,13 +405,13 @@ class EvalResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.write_canonical_agent(target)
-            spec_kit_skill = target / ".agents/skills/spec-kit/SKILL.md"
+            spec_kit_skill = target / ".awd-builder/canonical/skills/spec-kit/SKILL.md"
             spec_kit_skill.parent.mkdir(parents=True)
             spec_kit_skill.write_text(
                 "---\nname: Spec Kit\ndescription: Spec Kit application scaffolding\n---\n\nUse Spec Kit.\n",
                 encoding="utf-8",
             )
-            eval_creator = target / ".agents/skills/eval-creator/SKILL.md"
+            eval_creator = target / ".awd-builder/canonical/skills/eval-creator/SKILL.md"
             eval_creator.parent.mkdir(parents=True)
             eval_creator.write_text(
                 "---\nname: eval-creator\ndescription: Creates routing evals\n---\n\nCreate evals.\n",
@@ -429,8 +429,8 @@ class EvalResultTests(unittest.TestCase):
                 workspace = Path(cwd)
                 self.assertIn("- skill/spec-kit", prompt)
                 self.assertNotIn("skill/spec-kit: Spec Kit application scaffolding", prompt)
-                self.assertFalse((workspace / ".agents/skills/spec-kit/SKILL.md").exists())
-                self.assertTrue((workspace / ".agents/skills/eval-creator/SKILL.md").is_file())
+                self.assertFalse((workspace / ".awd-builder/canonical/skills/spec-kit/SKILL.md").exists())
+                self.assertTrue((workspace / ".awd-builder/canonical/skills/eval-creator/SKILL.md").is_file())
                 evals_path = workspace / "evals/routing.yaml"
                 evals_path.parent.mkdir(parents=True)
                 evals_path.write_text(
@@ -450,7 +450,7 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            spec_kit_skill = target / ".agents/skills/spec-kit/SKILL.md"
+            spec_kit_skill = target / ".awd-builder/canonical/skills/spec-kit/SKILL.md"
             spec_kit_skill.parent.mkdir(parents=True)
             spec_kit_skill.write_text(
                 "---\nname: Spec Kit\ndescription: Scaffolds Spec Kit workflows\n---\n\nUse Spec Kit.\n",
@@ -470,8 +470,8 @@ class EvalResultTests(unittest.TestCase):
                 workspace = Path(cwd)
                 observed.append(workspace)
                 self.assertNotEqual(workspace.resolve(), target.resolve())
-                self.assertTrue((workspace / ".agents/skills/triage/SKILL.md").is_file())
-                self.assertFalse((workspace / ".agents/skills/spec-kit/SKILL.md").exists())
+                self.assertTrue((workspace / ".awd-builder/canonical/skills/triage/SKILL.md").is_file())
+                self.assertFalse((workspace / ".awd-builder/canonical/skills/spec-kit/SKILL.md").exists())
                 self.assertTrue((workspace / ".opencode/agents/planner.md").is_file())
                 return (0, "ROUTE: agent/planner\n", "") if len(observed) == 1 else (0, "ROUTE: none\n", "")
 
@@ -747,7 +747,7 @@ class EvalResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.write_canonical_agent(target)
-            canonical_skill = target / ".agents/skills/triage/SKILL.md"
+            canonical_skill = target / ".awd-builder/canonical/skills/triage/SKILL.md"
             canonical_skill.parent.mkdir(parents=True)
             canonical_skill.write_text(
                 "---\nname: Triage helper\ndescription: Canonical triage\n---\n\nTriage.\n",
@@ -761,12 +761,12 @@ class EvalResultTests(unittest.TestCase):
             def generate(_tool, _prompt, cwd, **_kwargs):
                 workspace = Path(cwd)
                 self.assertNotEqual(workspace.resolve(), target.resolve())
-                self.assertIn(".agents/agents", _prompt)
+                self.assertIn(".awd-builder/canonical/agents", _prompt)
                 self.assertIn("canonical files", _prompt)
-                self.assertIn(".agents/skills", _prompt)
+                self.assertIn(".awd-builder/canonical/skills", _prompt)
                 self.assertIn("skill/triage: Canonical triage", _prompt)
-                self.assertIn(".agents/skills/eval-creator/SKILL.md", _prompt)
-                self.assertTrue((workspace / ".agents/agents/planner.md").is_file())
+                self.assertIn(".awd-builder/canonical/skills/eval-creator/SKILL.md", _prompt)
+                self.assertTrue((workspace / ".awd-builder/canonical/agents/planner.md").is_file())
                 self.assertFalse((workspace / ".opencode").exists())
                 evals_path = workspace / "evals/routing.yaml"
                 evals_path.parent.mkdir(parents=True)

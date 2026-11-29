@@ -94,7 +94,7 @@ python scripts/install.py
    steps: 8
    ```
 
-   Sync merges these fields into the generated agent metadata; override values take precedence over generated metadata, and a `null` value removes a generated field. The canonical agent name and instruction body remain controlled by `.agents/agents/<agent-name>.md`. OpenCode overrides use V2 fields; set an agent's model under `agents` in the plan rather than in an OpenCode override. For Codex, overrides are emitted as TOML fields, and `developer_instructions` cannot be overridden.
+   Sync merges these fields into the generated agent metadata; override values take precedence over generated metadata, and a `null` value removes a generated field. The canonical agent name and instruction body remain controlled by `.awd-builder/canonical/agents/<agent-name>.md`. OpenCode overrides use V2 fields; set an agent's model under `agents` in the plan rather than in an OpenCode override. For Codex, overrides are emitted as TOML fields, and `developer_instructions` cannot be overridden. For Google Antigravity, use `--harness antigravity` (or `--harness agy`) to create `.awd-builder/overrides/antigravity/agents/<agent-name>.yaml` with supported fields (`mainAgent`, `subagent`, `model`, `commandExecutionPolicy`, `tools`, `skills`, `plugins`, `mcpServers`).
 
    The generated workflow has private, project-local memory at `.awd-builder/memory/memories.json`; this store is gitignored. Generated agents are instructed to recall relevant memories and ask before saving useful new information. Use `/memory remember`, `/memory recall`, `/memory forget`, `/memory compact`, `/memory export`, or `/memory import` to manage it. The built-in skill/command names `workflow-memory` and `memory` are reserved.
 
@@ -160,8 +160,9 @@ For building an application rather than an agent workflow, `awd-builder app` set
 | `awd-builder evals run [p] --harness H` | Run routing evals against a selected harness and save reports |
 | `awd-builder evals diagnose [p]` | Reanalyze failed cases from a saved results JSON                     |
 | `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Enhance a canonical file from Markdown instructions, then sync |
-| `awd-builder sync [p]`           | Sync canonical `.agents` components to selected harnesses           |
+| `awd-builder sync [p]`           | Sync canonical `.awd-builder/canonical` components to selected harnesses |
 | `awd-builder sync [p] --reset`    | Remove manifest-tracked outputs, then rebuild them                   |
+| `awd-builder switch <harness> [p]` | Switch active `.agents/` harness and re-sync                        |
 | `awd-builder overrides --harness H --agent A` | Create a starter harness-specific agent override YAML |
 | `awd-builder app init [p]`      | Write an `app-workflow-plan.yaml` template into a project            |
 | `awd-builder app run [p]`       | Scaffold a Spec Kit app for all selected harness integrations        |

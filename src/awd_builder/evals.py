@@ -12,6 +12,7 @@ from io import StringIO
 from pathlib import Path
 
 from .lib import (
+    AGENTS_DIR_HARNESSES,
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
@@ -24,6 +25,7 @@ from .lib import (
     is_eval_route_excluded,
     load_plan,
     load_yaml,
+    resolve_active_agents_harness,
     run_agent,
     run_codex_eval,
     validate_eval_harness_installed,
@@ -31,7 +33,14 @@ from .lib import (
     workflow_generator,
     workflow_harnesses,
 )
-from .sync import SYNC_MANIFEST, _component_name, _load_manifest, _markdown_parts, sync_workflow
+from .sync import (
+    SYNC_MANIFEST,
+    _component_name,
+    _load_manifest,
+    _markdown_parts,
+    ensure_canonical_layout,
+    sync_workflow,
+)
 
 DEFAULT_TIMEOUT = 300
 DEFAULT_RESULTS_FILE = "evals/results.json"
@@ -362,8 +371,12 @@ def run_eval_harness(harness, prompt, target, timeout):
 
 @contextmanager
 def eval_runtime_workspace(target, plan, harness):
-    """Run excluded-component evals in a filtered copy so harness discovery matches the catalog."""
-    if not workflow_eval_exclusions(plan):
+    """Run excluded-component or non-active-.agents evals in an isolated synced copy."""
+    needs_isolation = bool(workflow_eval_exclusions(plan))
+    if not needs_isolation and harness in AGENTS_DIR_HARNESSES:
+        active_agents = resolve_active_agents_harness(target, workflow_harnesses(plan), plan)
+        needs_isolation = active_agents != harness
+    if not needs_isolation:
         yield Path(target)
         return
 
@@ -371,7 +384,11 @@ def eval_runtime_workspace(target, plan, harness):
         workspace = Path(temp)
         _populate_eval_workspace(target, workspace, plan)
         with redirect_stdout(StringIO()):
-            sync_workflow(workspace, [harness])
+            sync_workflow(
+                workspace,
+                [harness],
+                active_agents_harness=harness if harness in AGENTS_DIR_HARNESSES else None,
+            )
         yield workspace
 
 
@@ -693,6 +710,7 @@ def init(args):
     evals_path = (target / EVAL_FILE).resolve()
     try:
         plan = load_plan(plan_path)
+        ensure_canonical_layout(target)
         inventory = load_canonical_components(target, plan)
         if evals_path.exists() and not args.force:
             raise WorkflowError(f"{evals_path} already exists (use --force to overwrite)")
@@ -827,6 +845,7 @@ def run(args):
             )
         plan = load_plan(plan_path)
         eval_harness = resolve_eval_harness(plan, getattr(args, "harness", None))
+        ensure_canonical_layout(target)
         inventory = load_canonical_components(target, plan)
         component_snapshot = snapshot_components(target, inventory)
         try:
@@ -938,6 +957,7 @@ def diagnose(args):
         if summary_path in (plan_path, evals_path, results_path):
             raise WorkflowError("the summary output must not overwrite the plan, eval cases, or results JSON")
         plan = load_plan(plan_path)
+        ensure_canonical_layout(target)
         inventory = load_canonical_components(target, plan)
         if not results_path.is_file():
             raise WorkflowError(

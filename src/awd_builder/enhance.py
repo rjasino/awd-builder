@@ -7,21 +7,45 @@ from .lib import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
+    LEGACY_CANONICAL_AGENTS,
+    LEGACY_CANONICAL_COMMANDS,
+    LEGACY_CANONICAL_SKILLS,
     PLAN_FILE,
     WorkflowError,
     load_plan,
+    resolve_active_agents_harness,
     run_agent,
     workflow_generator,
     workflow_harnesses,
 )
-from .sync import sync_workflow
+from .sync import ensure_canonical_layout, sync_workflow
 
 ENHANCE_TIMEOUT = 900
 CANONICAL_ROOTS = (CANONICAL_AGENTS, CANONICAL_SKILLS, CANONICAL_COMMANDS)
+LEGACY_TO_CANONICAL = (
+    (LEGACY_CANONICAL_AGENTS, CANONICAL_AGENTS),
+    (LEGACY_CANONICAL_SKILLS, CANONICAL_SKILLS),
+    (LEGACY_CANONICAL_COMMANDS, CANONICAL_COMMANDS),
+)
 
 
 def _canonical_target(target, requested):
-    candidate = (target / requested).resolve()
+    requested_path = Path(requested)
+    if not requested_path.is_absolute():
+        for legacy_root, canonical_root in LEGACY_TO_CANONICAL:
+            try:
+                rel = requested_path.relative_to(legacy_root)
+            except ValueError:
+                continue
+            remapped = canonical_root / rel
+            if (target / remapped).is_file():
+                print(
+                    f"note: '{requested}' was resolved to migrated canonical file '{remapped.as_posix()}'"
+                )
+                requested_path = remapped
+                break
+
+    candidate = (target / requested_path).resolve()
     if not candidate.is_file():
         raise WorkflowError(f"canonical file not found: {candidate}")
 
@@ -55,6 +79,7 @@ def run(args):
         workflow_plan = load_plan(target / args.workflow_plan)
         generator = workflow_generator(workflow_plan)
         harnesses = workflow_harnesses(workflow_plan)
+        ensure_canonical_layout(target)
         canonical_file, canonical_relative = _canonical_target(target, args.file)
 
         instructions_path = (target / args.instructions).resolve()
@@ -94,7 +119,11 @@ def run(args):
             raise WorkflowError(f"the generator removed the canonical file: {canonical_relative}")
 
         print(f"Enhanced {canonical_relative}. Syncing harness outputs...")
-        sync_workflow(target, harnesses)
+        sync_workflow(
+            target,
+            harnesses,
+            active_agents_harness=resolve_active_agents_harness(target, harnesses, workflow_plan),
+        )
     except (WorkflowError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -107,7 +136,11 @@ def register(subparsers):
         help="enhance one canonical workflow file from a Markdown plan, then sync harnesses",
     )
     parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
-    parser.add_argument("--file", required=True, help="canonical file under .agents/agents, .agents/skills, or .agents/commands")
+    parser.add_argument(
+        "--file",
+        required=True,
+        help="canonical file under .awd-builder/canonical/agents, skills, or commands",
+    )
     parser.add_argument("--instructions", required=True, help="Markdown plan describing the requested enhancements")
     parser.add_argument("--workflow-plan", default=PLAN_FILE, help=f"workflow configuration file (default: {PLAN_FILE})")
     parser.add_argument("--dry-run", action="store_true", help="print the enhancement prompt without calling the generator or syncing")

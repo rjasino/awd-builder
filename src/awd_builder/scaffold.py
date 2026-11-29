@@ -14,11 +14,14 @@ from .lib import (
     MEMORY_SKILL_NAME,
     PLAN_FILE,
     PLAN_TEMPLATE,
+    STATE_GITIGNORE,
     TOOLS,
     WorkflowError,
     components,
+    ensure_gitignore_rules,
     find_executable,
     load_plan,
+    resolve_active_agents_harness,
     run_agent,
     run_checked,
     workflow_generator,
@@ -69,7 +72,7 @@ def build_prompt(kind, item, tool_name=None, agent_model=None):
             f'Using the skill-creator skill\'s guidance on writing clear, well-scoped instructions, '
             f'create one reusable agent named "{name}".\n\n'
             f"{AGENT_FORMAT_HINTS['canonical']}{model_hint}\n\n"
-            "Tell the agent to consult the `workflow-memory` skill at `.agents/skills/workflow-memory/SKILL.md` when relevant. "
+            "Tell the agent to consult the `workflow-memory` skill when relevant. "
             f"Include this mandatory memory policy in the agent's system prompt:\n{MEMORY_AGENT_POLICY}\n"
         )
     elif kind == "skill":
@@ -97,22 +100,14 @@ def print_step(title):
 
 
 def ensure_gitignore(target):
-    """Ignore the private workflow memory without replacing project ignore rules."""
-    path = target / ".gitignore"
-    existing = path.read_text(encoding="utf-8") if path.exists() else ""
-    rules = {line.strip() for line in existing.splitlines()}
-    if any(rule in rules for rule in (
-        MEMORY_GITIGNORE,
-        MEMORY_GITIGNORE.rstrip("/"),
-        MEMORY_GITIGNORE.lstrip("/"),
-        MEMORY_GITIGNORE.lstrip("/").rstrip("/"),
-    )):
-        return False
-
-    addition = f"# Private awd-builder workflow memory\n{MEMORY_GITIGNORE}\n"
-    separator = "" if not existing or existing.endswith(("\n", "\r")) else "\n"
-    path.write_text(existing + separator + addition, encoding="utf-8")
-    return True
+    """Ignore private workflow memory and local active harness state."""
+    return ensure_gitignore_rules(
+        target,
+        (
+            ("# Private awd-builder workflow memory", MEMORY_GITIGNORE),
+            ("# Local awd-builder active harness state", STATE_GITIGNORE),
+        ),
+    )
 
 
 def install_memory_files(target, tool, dry_run):
@@ -262,10 +257,14 @@ def scaffold(plan, target, dry_run):
         raise WorkflowError(f"these components failed: {', '.join(failures)}")
     if dry_run:
         print(f"\n== Sync targets: {', '.join(harnesses)}")
-        print("  would sync canonical files from .agents to each harness")
+        print("  would sync canonical files from .awd-builder/canonical to each harness")
     else:
         print_step("Sync harnesses")
-        sync_workflow(target, harnesses)
+        sync_workflow(
+            target,
+            harnesses,
+            active_agents_harness=resolve_active_agents_harness(target, harnesses, plan),
+        )
 
 
 def run_init(args):
@@ -299,7 +298,7 @@ def run(args):
         print("\nDry run complete. No files were changed.")
         return 0
 
-    print("\nDone. Canonical workflow files are under .agents and synced to the selected harnesses.")
+    print("\nDone. Canonical workflow files are under .awd-builder/canonical and synced to the selected harnesses.")
     print("Ask your agent to use the eval-creator skill to create the routing evals,")
     print(f'then run: awd-builder evals run "{target}" --harness <harness>')
     return 0

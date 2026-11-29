@@ -15,7 +15,7 @@ class OverrideInitTests(unittest.TestCase):
     def test_creates_harness_starter_file_for_canonical_agent(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
-            agents = target / ".agents/agents"
+            agents = target / ".awd-builder/canonical/agents"
             agents.mkdir(parents=True)
             (agents / "planner.md").write_text(
                 "---\nname: planner\ndescription: Plans work\n---\n\nPlan carefully.\n",
@@ -55,7 +55,7 @@ class OverrideInitTests(unittest.TestCase):
     def test_does_not_overwrite_existing_override(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
-            agents = target / ".agents/agents"
+            agents = target / ".awd-builder/canonical/agents"
             agents.mkdir(parents=True)
             (agents / "planner.md").write_text(
                 "---\nname: planner\ndescription: Plans work\n---\n\nPlan carefully.\n",
@@ -83,6 +83,43 @@ class OverrideInitTests(unittest.TestCase):
 
             self.assertEqual(result, 2)
             self.assertEqual(destination.read_text(encoding="utf-8"), "mode: primary\n")
+
+    def test_creates_antigravity_override_with_antigravity_or_agy_harness_and_migrates_legacy(self):
+        for harness_arg in ("antigravity", "agy"):
+            with self.subTest(harness=harness_arg), tempfile.TemporaryDirectory() as temp:
+                target = Path(temp)
+                legacy_agents = target / ".agents/agents"
+                legacy_agents.mkdir(parents=True)
+                (legacy_agents / "planner.md").write_text(
+                    "---\nname: planner\ndescription: Plans work\n---\n\nPlan carefully.\n",
+                    encoding="utf-8",
+                )
+
+                original = Path.cwd()
+                try:
+                    os.chdir(target)
+                    with redirect_stdout(StringIO()):
+                        result = main(
+                            [
+                                "overrides",
+                                "--harness",
+                                harness_arg,
+                                "--agent",
+                                "planner",
+                            ]
+                        )
+                finally:
+                    os.chdir(original)
+
+                destination = target / ".awd-builder/overrides/antigravity/agents/planner.yaml"
+                self.assertEqual(result, 0)
+                self.assertTrue(destination.is_file())
+                self.assertTrue((target / ".awd-builder/canonical/agents/planner.md").is_file())
+                content = destination.read_text(encoding="utf-8")
+                self.assertIn("# mainAgent: true", content)
+                self.assertIn("# subagent: true", content)
+                self.assertIn("# commandExecutionPolicy: sandbox", content)
+                self.assertIn("# tools:", content)
 
 
 if __name__ == "__main__":
