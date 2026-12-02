@@ -1,199 +1,150 @@
 # awd-builder
 
-Scaffold one canonical agent workflow and sync it to OpenCode, Claude Code, Codex, GitHub Copilot, Pi, and Cursor from a YAML plan.
+Write one canonical agent workflow (agents, skills, and slash commands) and sync it to **OpenCode**, **Claude Code**, **Codex**, **Antigravity**, **GitHub Copilot**, **Pi**, and **Cursor** from a single YAML plan.
+
+How it works:
+
+1. **Plan**: Define your workflow in `workflow-plan.yaml`.
+2. **Author**: `awd-builder` uses your chosen AI coding CLI (`claude`, `opencode`, `codex`, or `agy`) to draft canonical Markdown files under `.awd-builder/canonical/`.
+3. **Sync**: Project those canonical files into the native formats of every harness you target.
+4. **Test**: Run routing evals to verify each harness selects the right agent, skill, or command for a prompt.
+
+---
 
 ## Prerequisites
 
-- Python 3.9 or newer
-- Node.js (provides `npx`, used to install `skill-creator` and `command-creator`)
-- Claude Code (`claude`) or OpenCode (`opencode`) on your PATH and signed in as the authoring generator
-- Codex CLI (`codex`) on your PATH and signed in when Codex is selected as an eval harness
+- **Python 3.9** or newer
+- **Node.js** (provides `npx`, used to install helper skills such as `skill-creator` and `command-creator`)
+- At least one supported generator CLI on your `PATH` and signed in:
+  - **Claude Code** (`claude`), **OpenCode** (`opencode`), **Codex** (`codex`), or **Antigravity** (`agy`)
+- **uv** (optional — installed automatically if missing when using `awd-builder app` for Spec Kit projects)
 
-## Install
+---
 
-Recommended, with [pipx](https://pipx.pypa.io):
+## Installation
 
-```
+Install with [pipx](https://pipx.pypa.io) (recommended):
+
+```bash
 pipx install git+https://github.com/rjasino/awd-builder.git
 ```
 
-With uv:
+Or with [uv](https://docs.astral.sh/uv/):
 
-```
+```bash
 uv tool install git+https://github.com/rjasino/awd-builder.git
 ```
 
-Pin a release tag:
+To pin a specific release tag:
 
-```
-pipx install git+https://github.com/rjasino/awd-builder.git@v0.1.0
+```bash
+pipx install git+https://github.com/rjasino/awd-builder.git@v0.3.0
 ```
 
-Upgrade later with `pipx upgrade awd-builder`.
+Upgrade an existing installation with:
 
-From a clone of this repo, `scripts/install.py` installs or upgrades to the version in `src/awd_builder/__init__.py`. It does nothing when that version is already installed, so it is safe to run again after each version bump:
+```bash
+pipx upgrade awd-builder
+```
 
-```
-python scripts/install.py
-```
+---
 
 ## Quick start
 
-1. Create a plan in your project. The current folder is the default; optionally pass a project path:
+1. **Create a workflow plan** in your project folder (defaults to the current directory):
 
-   ```
+   ```bash
    awd-builder scaffold init
    ```
 
-   Edit `<project>/workflow-plan.yaml`. Set `generator` to `claude-code`, `opencode`, `codex`, or `antigravity` (the latter runs the `agy` CLI), choose one or more output `harnesses`, and list the folders, agents, skills, and commands you want. Supported workflow harnesses are `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, `cursor`, and `antigravity`. Existing plans using the old `tool` field remain valid and map that tool as both generator and single output harness.
+   Open `workflow-plan.yaml`, set `generator` (the CLI that authors your files), list your target `harnesses`, and describe the `agents`, `skills`, and `commands` you want.
 
-   The top-level `model` is selected for the **generator**, not by the output `harnesses`. It is used for scaffolding, canonical-file enhancement, eval generation, and failure diagnosis; leave it out to use the generator's configured default.
+2. **Preview, then scaffold**:
 
-   | `generator` | Model value |
-   | --- | --- |
-   | `claude-code` | A model name or alias accepted by Claude Code, such as `sonnet`. |
-   | `opencode` | `provider/model`, optionally with `#variant` (for example, `opencode-go/claude-haiku-5-5#high`). Run `opencode models` to see available models. |
-   | `codex` | A model identifier accepted by the Codex CLI and your account configuration. |
-   | `antigravity` | A model listed by `agy models`. |
-
-   This top-level setting is **not copied into generated agents**. To set an agent's model, add `model` to that agent under `agents`; the value must match the target harness format. For OpenCode, use `provider/model` with an optional `#variant`; for Antigravity, use `inherit`, `flash`, or `pro`. If targeting multiple harnesses, choose a value accepted by all of them or omit the agent-level setting to use each harness's default.
-
-   Routing evals are separate: `awd-builder evals run --harness <name>` uses the explicitly selected harness's configured model, not the top-level generator model.
-
-   When OpenCode is the generator, `awd-builder` explicitly runs its built-in `build` agent for scaffolding, canonical enhancement, eval generation, and diagnosis. Codex authoring runs with workspace-write sandboxing; routing evaluations use a read-only sandbox. Antigravity authoring uses `agy -p`; its native agents and skills are discovered directly from `.agents/`. Routing tests run against the harness explicitly passed with `--harness`, using that harness's configured agent/model.
-
-2. Preview, then scaffold:
-
-   ```
-   awd-builder scaffold run <project> --dry-run
-   awd-builder scaffold run <project>
+   ```bash
+   awd-builder scaffold run --dry-run
+   awd-builder scaffold run
    ```
 
-   The scaffold creates canonical agents, skills, and commands under `.agents/`, asks the selected generator to author missing components, then syncs them to each selected harness. It also installs the generator helpers `skill-creator` and `command-creator` with `npx skills`. Skills use the Agent Skills format in `.agents/skills`; Claude Code and Cursor receive native skill copies because they do not discover that shared directory. Antigravity reads canonical agents and skills directly; commands are exported as `awd-command-*` skills, with a warning to review `$ARGUMENTS` usage. Each authoring call costs tokens, so use `--dry-run` first.
+   `--dry-run` prints the prompts without spending tokens or writing files. When you run without `--dry-run`, `awd-builder` creates your canonical files in `.awd-builder/canonical/` and syncs them to every selected harness.
 
-   Canonical source files live in `.agents/agents`, `.agents/skills`, and `.agents/commands`. Use `awd-builder sync` to re-sync after editing canonical files; the project path is optional and defaults to the current directory. Synced outputs are tracked in `.awd-builder/sync-manifest.json`; conflicts with untracked or locally modified target files stop the sync. Review before using `awd-builder sync --force`, which overwrites those files. Sync does not delete stale outputs when a component or harness is removed from the plan.
+3. **Edit and re-sync**:
 
-   To discard prior synced copies and rebuild from the current canonical workflow, preview with `awd-builder sync --reset --dry-run`, then run `awd-builder sync --reset`. Reset removes files recorded in the sync manifest (including local edits to those generated files), but leaves canonical `.agents/` files, overrides, memory, and untracked harness settings in place. Untracked files that collide with current outputs still block the reset unless `--force` is supplied.
+   Edit files under `.awd-builder/canonical/` directly (or use `awd-builder enhance` to update a file from a Markdown plan), then sync changes to all harnesses:
 
-   To exclude canonical components from syncing to harnesses (such as third-party or draft skills), configure a denylist under `sync.exclude` in `workflow-plan.yaml` using canonical routes or `*` / `?` wildcard patterns:
-
-   ```yaml
-   sync:
-     exclude:
-       - skill/speckit-*
-       - agent/draft-*
-       - command/internal
+   ```bash
+   awd-builder sync
    ```
 
-   `sync.exclude` is respected by `sync`, `scaffold run`, `enhance`, `switch`, and `app run`, and also controls which legacy `.agents/` components are excluded when migrating to `.awd-builder/canonical/`. Third-party skills, agents, and commands matching `sync.exclude` are left untouched outside `.awd-builder/canonical/` so they can be managed independently of `awd-builder`. If a previously synced component is later added to `sync.exclude`, run `awd-builder sync --reset` to remove its previously synced target files.
+4. **Generate and run routing evals**:
 
-   To customize or disable the third-party skills installed via `npx skills add` during `scaffold run` (by default `skill-creator` and `command-creator`), set `external_skills` in `workflow-plan.yaml` (or `external_skills: []` to skip them; any skill listed in `sync.exclude` is also skipped):
-
-   ```yaml
-   external_skills:
-     - repo: anthropics/skills
-       skill: skill-creator
-   ```
-
-   To enhance one canonical file using a Markdown plan, run:
-
-   ```
-   awd-builder enhance --file .agents/agents/planner.md --instructions docs/plan.md
-   ```
-
-   The project path is optional and defaults to the current directory. The command uses the generator and model from `workflow-plan.yaml`, asks it to update the selected canonical file, then syncs the configured harnesses. Use `--dry-run` to preview the prompt without calling the generator or syncing. If a generated harness file has local edits, sync retains its conflict protection and may stop after the canonical file has been updated.
-
-   From the project folder, generate a starter override with `awd-builder overrides --harness opencode --agent planner`. This creates `.awd-builder/overrides/opencode/agents/planner.yaml` without overwriting an existing file. Keep harness-specific agent metadata in these override files rather than editing generated agent files. For example, an OpenCode override can contain:
-
-   ```yaml
-   mode: primary
-   permissions:
-     - action: edit
-       resource: "*"
-       effect: deny
-   steps: 8
-   ```
-
-   Sync merges these fields into the generated agent metadata; override values take precedence over generated metadata, and a `null` value removes a generated field. The canonical agent name and instruction body remain controlled by `.awd-builder/canonical/agents/<agent-name>.md`. OpenCode overrides use V2 fields; set an agent's model under `agents` in the plan rather than in an OpenCode override. For Codex, overrides are emitted as TOML fields, and `developer_instructions` cannot be overridden. For Google Antigravity, use `--harness antigravity` (or `--harness agy`) to create `.awd-builder/overrides/antigravity/agents/<agent-name>.yaml` with supported fields (`mainAgent`, `subagent`, `model`, `commandExecutionPolicy`, `tools`, `skills`, `plugins`, `mcpServers`).
-
-   The generated workflow has private, project-local memory at `.awd-builder/memory/memories.json`; this store is gitignored. Generated agents are instructed to recall relevant memories and ask before saving useful new information. Use `/memory remember`, `/memory recall`, `/memory forget`, `/memory compact`, `/memory export`, or `/memory import` to manage it. The built-in skill/command names `workflow-memory` and `memory` are reserved.
-
-   Re-running `scaffold run` is safe: it creates missing canonical components and syncs target copies. Existing generated files are not regenerated. Edit the canonical file or remove it to change/regenerate a component.
-
-3. Generate routing eval cases with the project's configured generator:
-
-   ```
+   ```bash
    awd-builder evals init
+   awd-builder evals run --harness claude-code
    ```
 
-   This uses the `eval-creator` skill in an isolated temporary workspace to write `evals/routing.yaml` from the current canonical files in `.agents/`, so direct edits to agents, skills, or commands are reflected without updating the component list in `workflow-plan.yaml`. To omit non-workflow components, list their canonical routes (or `*` / `?` wildcard patterns) under `evals.exclude` in `workflow-plan.yaml`:
+   This creates test cases in `evals/routing.yaml`, tests whether the selected harness routes prompts to the right component, and writes reports to `evals/results.json` and `evals/results.md`.
 
-   ```yaml
-   evals:
-     exclude:
-       - skill/spec-kit
-       - skill/speckit-*
-       - skill/awd-*
-       - skill/eval-creator
-   ```
+---
 
-   Exclusions apply to generated cases, route validation, and runtime routing. When exclusions are configured, evals run in a temporary copy containing only the included canonical components, so the selected harness cannot discover excluded workspace skills there. Harness-native workflow outputs are regenerated in that copy, but project-specific harness settings are not copied; the CLI's user-level settings apply. If you change exclusions after generating cases, rerun `awd-builder evals init --force` or edit `evals/routing.yaml`; cases targeting excluded routes will fail validation. For eval generation, only canonical workflow context is copied; project harness configs and generated workflow agents are excluded. The validated file is copied back, and the temporary workspace is deleted. The plan still provides workflow metadata and generator settings. Use `--dry-run` to preview the prompt or `--force` to replace an existing eval file. Review and edit the generated cases as needed.
+## User guide
 
-4. Run the routing evals against the harness you want to test:
+### 1. Configuring `workflow-plan.yaml`
 
-   For example, if Codex is selected in `workflow-plan.yaml`:
+Run `awd-builder scaffold init [project]` to generate an annotated `workflow-plan.yaml`.
 
-   ```
-   awd-builder evals run --harness codex
-   ```
+#### Generator vs. harnesses
 
-   `--harness` is required; choose a harness listed in `workflow-plan.yaml`. Supported eval runtimes are OpenCode, Claude Code, Codex, and Antigravity (`agy`). The generator remains the authoring CLI used by `evals init` and failure analysis; it does not select the eval runtime. Before a real run, `awd-builder` checks that the selected harness CLI is on `PATH`; dry-runs do not require it. This check confirms the executable is present, not that it is authenticated or trusted. OpenCode uses the project's configured default agent, not `build`; Codex runs non-interactively in a read-only sandbox; Antigravity runs in plan mode and reads its JSON response. Codex and Antigravity command fallbacks such as `awd-command-review` are treated as aliases for their canonical `command/review` route, not as separate skills. Older eval cases that expect generated fallback IDs are normalized to canonical routes when loaded; rerun `awd-builder evals init --force` to refresh the file itself. Each run saves a JSON report to `evals/results.json` and a Markdown summary to `evals/results.md`. The JSON includes per-case expected and actual routes, pass status, agent output, and a snapshot of canonical component IDs, descriptions, paths, and hashes. On failures, the configured generator analyzes the saved results in an isolated temporary workspace. Use `--output <path>` or `--summary <path>` to choose project-relative output paths, `--no-analysis` to skip diagnosis, `--dry-run` to preview prompts, or `--only <id>` to run one case. The previous `awd-builder evals <project>` alias remains supported, but it also requires `--harness`.
+- **`generator`**: The CLI used to author canonical files, run `enhance`, generate evals, and diagnose eval failures. Supported values: `claude-code`, `opencode`, `codex`, `antigravity` (`agy`).
+- **`harnesses`**: One or more output targets to sync your workflow to. Supported values: `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, `cursor`, `antigravity`.
+- **`default_harness`** *(optional)*: Which harness owns the shared `.agents/` directory initially when multiple `.agents/`-based harnesses are targeted.
 
-## Application projects (Spec Kit)
+> Existing plans using the older `tool` field remain valid and map that tool as both `generator` and single output harness.
 
-For building an application rather than an agent workflow, `awd-builder app` sets up a project with [GitHub Spec Kit](https://github.com/github/spec-kit) for your coding agent.
+#### Models
 
-1. Write an app plan template into the project:
+The top-level `model` field configures the **generator** only (for scaffolding, `enhance`, `evals init`, and failure diagnosis). Omit it to use the generator's default model.
 
-   ```
-   awd-builder app init
-   ```
+| `generator` | Top-level `model` format |
+| --- | --- |
+| `claude-code` | Model name or alias accepted by Claude Code (for example, `sonnet`) |
+| `opencode` | `provider/model`, optionally with `#variant` (for example, `opencode-go/claude-haiku-5-5#high`). Run `opencode models` to list options. |
+| `codex` | Model identifier accepted by the Codex CLI |
+| `antigravity` | Model listed by `agy models` |
 
-   Edit `<project>/app-workflow-plan.yaml`. Set `harnesses` to one or more of `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, and `cursor`. `app run` maps these names to Spec Kit integration keys and initializes/installs all selected integrations. Set `folders` and the `extensions` to install (`assess` for idea assessment, `bug` for bug fixing). The older single `integration` field remains supported.
+The top-level `model` is **not** copied into generated agents. To set a model for a specific agent, add `model` under that agent in `agents:`:
 
-2. Preview, then scaffold:
+- For **OpenCode**, use `provider/model` (with optional `#variant`).
+- For **Antigravity**, use `inherit`, `flash`, or `pro`.
+- If targeting multiple harnesses, choose a value accepted by all of them or omit the per-agent `model` to use each harness's default.
 
-   ```
-   awd-builder app run <project> --dry-run
-   awd-builder app run <project>
-   ```
+#### Excluding components from sync (`sync.exclude`)
 
-   The scaffold installs `uv` if it is missing. On every non-dry-run invocation, it runs `uv tool install --upgrade specify-cli` to install or upgrade Spec Kit to the latest version—even when `specify` is already on `PATH`; `--dry-run` only previews this action. It verifies every requested integration against `specify integration list`, initializes the project with the first integration, and installs the remaining missing integrations and extensions. Because Spec Kit registers extensions only for the active integration, `app run` activates each selected integration to register the extensions for it, then leaves the first integration active. Re-running with the same plan skips extensions that are already installed and refreshes their registrations for the selected integrations. Removing an integration from the plan does not uninstall it. Use `awd-builder sync <project> --plan app-workflow-plan.yaml` to re-sync canonical skills and workflow components for the app's selected harnesses.
+To keep draft or third-party components out of synced harness outputs, add canonical routes or `*` / `?` wildcard patterns under `sync.exclude`:
 
-## Commands
+```yaml
+sync:
+  exclude:
+    - skill/speckit-*
+    - agent/draft-*
+    - command/internal
+```
 
-| Command                        | Purpose                                                           |
-| ------------------------------ | ----------------------------------------------------------------- |
-| `awd-builder scaffold init [p]` | Write a `workflow-plan.yaml` template into a project               |
-| `awd-builder scaffold run [p]`  | Generate canonical workflow files and sync the selected harnesses  |
-| `awd-builder evals init [p]`    | Generate routing eval cases in `evals/routing.yaml`                 |
-| `awd-builder evals run [p] --harness H` | Run routing evals against a selected harness and save reports |
-| `awd-builder evals diagnose [p]` | Reanalyze failed cases from a saved results JSON                     |
-| `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Enhance a canonical file from Markdown instructions, then sync |
-| `awd-builder sync [p]`           | Sync canonical `.awd-builder/canonical` components to selected harnesses |
-| `awd-builder sync [p] --reset`    | Remove manifest-tracked outputs, then rebuild them                   |
-| `awd-builder switch <harness> [p]` | Switch active `.agents/` harness and re-sync                        |
-| `awd-builder overrides --harness H --agent A` | Create a starter harness-specific agent override YAML |
-| `awd-builder app init [p]`      | Write an `app-workflow-plan.yaml` template into a project            |
-| `awd-builder app run [p]`       | Scaffold a Spec Kit app for all selected harness integrations        |
+If you add an already-synced component to `sync.exclude` later, run `awd-builder sync --reset` to remove its previously synced target files.
 
-`[p]` is an optional project folder and defaults to the current folder.
+#### Customizing helper skills (`external_skills`)
 
-Run any command with `--help` for all options.
+By default, `scaffold run` installs `skill-creator` and `command-creator` via `npx skills add` for the selected generator. You can customize this list or set `external_skills: []` to skip installing external skills:
 
-### Passing arguments to workflow commands
+```yaml
+external_skills:
+  - repo: anthropics/skills
+    skill: skill-creator
+```
 
-Put `$ARGUMENTS` in a canonical command's `instructions` to pass everything the user types after the command name into its prompt. For example:
+#### Passing arguments to commands
+
+Include `$ARGUMENTS` in a command's `instructions` to forward everything the user types after the slash command:
 
 ```yaml
 commands:
@@ -203,92 +154,227 @@ commands:
       Review $ARGUMENTS for bugs and missing tests.
 ```
 
-Invoking `/review src/auth.ts` passes `src/auth.ts` in place of `$ARGUMENTS`. OpenCode commands also support positional placeholders such as `$1` and `$2` when you need individual arguments. Argument expansion is performed by the target harness, not by `awd-builder`; other harnesses and fallback formats may use different syntax or not support the same expansion. Review the generated command, especially when targeting a harness that uses a prompt or skill fallback.
+Running `/review src/auth.ts` passes `src/auth.ts` as `$ARGUMENTS`. OpenCode commands also support positional placeholders like `$1` and `$2`. Because argument expansion is handled by each target harness (and fallback formats may differ), review generated command files when targeting harnesses that use prompt or skill fallbacks.
+
+---
+
+### 2. Editing, enhancing, and syncing canonical files
+
+Canonical source files live under:
+
+- `.awd-builder/canonical/agents/`
+- `.awd-builder/canonical/skills/`
+- `.awd-builder/canonical/commands/`
+
+Re-running `awd-builder scaffold run` is safe: it only generates missing components and leaves existing canonical files untouched. To regenerate a component from scratch, delete its canonical file and re-run `scaffold run`.
+
+#### Enhancing a file from a Markdown plan
+
+To have your generator update a single canonical file using instructions in a Markdown file, then sync:
+
+```bash
+awd-builder enhance --file .awd-builder/canonical/agents/planner.md --instructions docs/plan.md
+```
+
+Use `--dry-run` to preview the prompt without modifying files or calling the generator.
+
+#### Syncing and conflict protection
+
+Run `awd-builder sync` after editing canonical files or `workflow-plan.yaml`.
+
+`awd-builder` tracks generated outputs in `.awd-builder/sync-manifest.json`. If you manually edited a generated harness file (or an untracked file exists at the destination), `sync` stops rather than overwriting your changes.
+
+- Review the conflict, then use `awd-builder sync --force` if you want to overwrite local changes.
+- To clean up stale outputs (for example, after removing a component or harness from `workflow-plan.yaml`) and rebuild cleanly, preview and run a reset:
+
+  ```bash
+  awd-builder sync --reset --dry-run
+  awd-builder sync --reset
+  ```
+
+  `--reset` removes files recorded in `sync-manifest.json` and regenerates them, while preserving `.awd-builder/canonical/`, overrides, memory, and untracked files.
+
+#### Switching the active `.agents/` harness
+
+OpenCode, Codex, Antigravity, GitHub Copilot, and Pi all read from the shared `.agents/` directory. Because some of them write different formats into `.agents/` (for example, Antigravity agents vs. fallback skills), only one harness owns `.agents/` at a time.
+
+Switch which harness owns `.agents/` and re-sync with:
+
+```bash
+awd-builder switch codex
+```
+
+---
+
+### 3. Per-harness agent overrides
+
+Keep harness-specific agent metadata in override files instead of editing generated harness files directly. Create a starter override file with:
+
+```bash
+awd-builder overrides --harness opencode --agent planner
+```
+
+This creates `.awd-builder/overrides/opencode/agents/planner.yaml` (without overwriting existing files). For example, an OpenCode override:
+
+```yaml
+mode: primary
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+steps: 8
+```
+
+During `sync`:
+
+- Override fields take precedence over generated metadata; set a field to `null` to remove it.
+- The canonical agent name and instruction body remain controlled by `.awd-builder/canonical/agents/<agent>.md`.
+- **OpenCode** uses V2 fields (set `model` in `workflow-plan.yaml` under `agents:`, not in overrides).
+- **Codex** emits overrides as TOML fields (`developer_instructions` cannot be overridden).
+- **Antigravity** (`--harness antigravity` or `--harness agy`) supports `mainAgent`, `subagent`, `model`, `commandExecutionPolicy`, `tools`, `skills`, `plugins`, and `mcpServers`.
+
+---
+
+### 4. Built-in project memory
+
+Scaffolded workflows include private, project-local memory stored at `.awd-builder/memory/memories.json` (automatically added to `.gitignore`). Generated agents are instructed to recall relevant memories and ask before saving new ones.
+
+Manage memories directly in your coding agent with:
+
+- `/memory remember`
+- `/memory recall`
+- `/memory forget`
+- `/memory compact`
+- `/memory export`
+- `/memory import`
+
+> The built-in skill name `workflow-memory` and command name `memory` are reserved.
+
+---
+
+### 5. Routing evals
+
+Routing evals test whether a target harness routes user prompts to the expected `agent/<name>`, `skill/<name>`, `command/<name>`, or `none`.
+
+1. **Generate eval cases** from your current canonical components:
+
+   ```bash
+   awd-builder evals init
+   ```
+
+   This writes `evals/routing.yaml`. Use `--dry-run` to preview the prompt or `--force` to overwrite an existing `evals/routing.yaml`.
+
+   To exclude non-workflow components (such as helper skills) from eval generation and runs, add them to `workflow-plan.yaml`:
+
+   ```yaml
+   evals:
+     exclude:
+       - skill/speckit-*
+       - skill/awd-*
+       - skill/eval-creator
+   ```
+
+2. **Run routing evals** against a supported eval harness (`opencode`, `claude-code`, `codex`, or `antigravity`):
+
+   ```bash
+   awd-builder evals run --harness codex
+   ```
+
+   Useful options:
+   - `--only <id>`: run a single eval case
+   - `--no-analysis`: skip automatic failure diagnosis
+   - `--output <path>` / `--summary <path>`: customize report paths (defaults: `evals/results.json`, `evals/results.md`)
+   - `--dry-run`: preview prompts without calling the harness CLI
+
+   > Routing evals use the selected harness's own configured model, not the top-level generator `model`.
+
+3. **Re-analyze saved failures**:
+
+   ```bash
+   awd-builder evals diagnose
+   ```
+
+---
+
+### 6. Application projects (Spec Kit)
+
+For building an application with [GitHub Spec Kit](https://github.com/github/spec-kit) rather than a standalone agent workflow:
+
+1. **Create an app plan**:
+
+   ```bash
+   awd-builder app init
+   ```
+
+   Edit `app-workflow-plan.yaml` to set `harnesses` (`opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, `cursor`), `folders`, and Spec Kit `extensions` (`assess`, `bug`).
+
+2. **Preview, then scaffold**:
+
+   ```bash
+   awd-builder app run --dry-run
+   awd-builder app run
+   ```
+
+   `app run` installs `uv` if missing, installs or upgrades `specify-cli`, initializes Spec Kit for all selected integrations, and registers the requested extensions. To re-sync canonical skills for an app project later, run:
+
+   ```bash
+   awd-builder sync --plan app-workflow-plan.yaml
+   ```
+
+---
+
+## Command reference
+
+`[p]` is an optional project path (defaults to the current directory). Run any command with `--help` for all options.
+
+| Command | Purpose |
+| --- | --- |
+| `awd-builder scaffold init [p]` | Write a `workflow-plan.yaml` template into a project |
+| `awd-builder scaffold run [p]` | Generate missing canonical files and sync selected harnesses |
+| `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Update one canonical file from Markdown instructions, then sync |
+| `awd-builder sync [p]` | Sync `.awd-builder/canonical/` components to selected harnesses |
+| `awd-builder sync [p] --reset` | Remove manifest-tracked outputs, then rebuild them |
+| `awd-builder switch <harness> [p]` | Switch the active `.agents/` harness and re-sync |
+| `awd-builder overrides --harness H --agent A [p]` | Create a starter per-harness agent override YAML |
+| `awd-builder evals init [p]` | Generate routing eval cases in `evals/routing.yaml` |
+| `awd-builder evals run [p] --harness H` | Run routing evals against a harness and save reports |
+| `awd-builder evals diagnose [p]` | Re-analyze failed cases from saved eval results |
+| `awd-builder app init [p]` | Write an `app-workflow-plan.yaml` template into a project |
+| `awd-builder app run [p]` | Scaffold a Spec Kit application for selected harnesses |
+
+---
 
 ## Output locations
 
+### Project layout
+
+```text
+<project>/
+├── workflow-plan.yaml                 # Your workflow plan (or app-workflow-plan.yaml)
+├── .awd-builder/
+│   ├── canonical/{agents,skills,commands}/  # Canonical source of truth (edit & commit)
+│   ├── overrides/<harness>/agents/    # Per-harness agent metadata overrides (commit)
+│   ├── sync-manifest.json             # Tracks generated files for conflict detection
+│   ├── state.json                     # Active .agents/ harness (gitignored)
+│   └── memory/memories.json           # Private project memory (gitignored)
+├── evals/                             # routing.yaml, results.json, results.md
+└── .claude/ .opencode/ .codex/ .cursor/ .github/ .pi/ .agents/  # Synced harness outputs
+```
+
+### Per-harness output mapping
+
 | Harness | Agents | Skills | Commands |
 | --- | --- | --- | --- |
-| OpenCode | `.opencode/agents/` | `.agents/skills/` | `.opencode/commands/` |
-| Claude Code | `.claude/agents/` | `.claude/skills/` (synced from `.agents/skills/`) | `.claude/commands/` |
-| Codex | `.codex/agents/` (TOML) | `.agents/skills/` | `.agents/skills/awd-command-*` fallback |
-| GitHub Copilot | `.github/agents/` | `.agents/skills/` | `.github/prompts/` prompt files |
-| Pi | `.agents/skills/awd-agent-*` fallback | `.agents/skills/` | `.pi/prompts/` |
-| Cursor | `.cursor/agents/` | `.cursor/skills/` (synced from `.agents/skills/`) | `.cursor/commands/` |
+| **OpenCode** | `.opencode/agents/` | `.agents/skills/` | `.opencode/commands/` |
+| **Claude Code** | `.claude/agents/` | `.claude/skills/` | `.claude/commands/` |
+| **Codex** | `.codex/agents/` (TOML) | `.agents/skills/` | `.agents/skills/awd-command-*` fallback |
+| **Antigravity** | `.agents/agents/` | `.agents/skills/` | `.agents/skills/awd-command-*` fallback |
+| **GitHub Copilot** | `.github/agents/` | `.agents/skills/` | `.github/prompts/` |
+| **Pi** | `.agents/skills/awd-agent-*` fallback | `.agents/skills/` | `.pi/prompts/` |
+| **Cursor** | `.cursor/agents/` | `.cursor/skills/` | `.cursor/commands/` |
 
-All canonical agent and command sources live under `.agents/agents/` and `.agents/commands/`. The generator is currently Claude Code or OpenCode; target harnesses are configured separately in the plan. Eval generation and failure diagnosis use the generator, while routing tests run against the selected target harness. Private memory stays in `.awd-builder/memory/memories.json` and is ignored by git.
+---
 
-The external `skill-creator` and `command-creator` skills are installed by `npx skills` for the selected generator. For Codex and Pi, agents or commands that do not have a native equivalent are exposed as best-effort skills or prompt templates; the sync command reports these fallbacks.
+## Contributing
 
-## Development
-
-```
-git clone https://github.com/rjasino/awd-builder.git
-cd awd-builder
-python -m venv .venv
-.venv\Scripts\activate
-pip install -e ".[dev]"
-python -m unittest discover -s tests
-awd-builder --help
-```
-
-### Test the checkout in a temporary environment (Windows PowerShell)
-
-To try the current checkout without changing a globally installed `awd-builder`, create a virtual environment outside the repository. Run these commands from the repository root and use a disposable test project; a normal scaffold run can invoke external installers and agent generators.
-
-```powershell
-$testRoot = Join-Path $env:TEMP "awd-builder-test-$(Get-Date -Format yyyyMMdd-HHmmss)"
-py -3.13 -m venv "$testRoot\venv"
-& "$testRoot\venv\Scripts\python.exe" -m pip install -e .
-& "$testRoot\venv\Scripts\awd-builder.exe" --version
-& "$testRoot\venv\Scripts\awd-builder.exe" scaffold run "C:\path\to\test-project" --dry-run
-```
-
-After reviewing the dry run, omit `--dry-run` to scaffold the test project. Change `3.13` to an installed Python version 3.9 or newer if needed. This environment uses the current source checkout and does not replace the global CLI. Removing it does **not** undo files written to the test project.
-
-When finished, remove only the temporary environment:
-
-```powershell
-Remove-Item -Recurse -Force "$testRoot"
-```
-
-Local testing does not require a Git tag or push. Tag and push only when you intend to publish the tested code.
-
-### Tag and push a release
-
-1. Update `__version__` in `src/awd_builder/__init__.py` to the next unused version (for example, `0.1.6`), then run the tests and review `git status`.
-2. Commit the release changes, then create a tag whose version matches `__version__`. Do not reuse an existing tag.
-
-   ```powershell
-   git add <the-files-being-released>
-   git commit -m "Release v0.1.6"
-   git tag v0.1.6
-   ```
-
-3. Push the branch and the tag to GitHub:
-
-   ```powershell
-   git push origin main
-   git push origin v0.1.6
-   ```
-
-   Replace `0.1.6` with the version you set, and `main` with the release branch if different. The tag makes the release installable using the version-pinning command in [Install](#install).
-
-Compatibility note: legacy top-level module imports (`awd_builder.lib`, `awd_builder.app`, `awd_builder.enhance`, `awd_builder.overrides`, `awd_builder.switch`) are deprecated shims in 0.3.x and will be removed in 1.0.0; import from `awd_builder.{cli,core,plan,sync,evals,scaffold}` instead.
-
-Source layout (see [docs/architecture.md](docs/architecture.md) for architecture and dependency rules):
-
-| Path                                              | Purpose                                                      |
-| ------------------------------------------------- | ------------------------------------------------------------ |
-| `src/awd_builder/cli/`                            | Command-line entry point (`main.py`) and thin `commands/`    |
-| `src/awd_builder/core/`                           | Dependency-free errors, constants, fs, harnesses, process, state |
-| `src/awd_builder/plan/`                           | Plan loading, validation, and route exclusions               |
-| `src/awd_builder/sync/`                           | Canonical-to-harness translation, overrides, manifest, enhance |
-| `src/awd_builder/evals/`                          | Routing evals (components, cases, runner, analysis, report)  |
-| `src/awd_builder/scaffold/`                       | Workflow and Spec Kit application scaffolding                |
-| `src/awd_builder/resources/templates/`            | Plan templates                                               |
-| `src/awd_builder/resources/skills/eval-creator/`  | Skill that drafts the routing eval file                      |
-| `src/awd_builder/resources/skills/workflow-memory/` | Private memory instructions copied into scaffolded workflows |
-| `src/awd_builder/resources/commands/`             | Built-in workflow commands copied into projects              |
-| `tests/`                                          | Unit, golden-output, help-snapshot, and structure tests      |
-| `docs/`                                           | Architecture guide, notes, and plans                         |
+For repository layout, architecture, dependency rules, and testing instructions, see [`docs/architecture.md`](docs/architecture.md).
