@@ -16,6 +16,9 @@ classifiers = [
     "Environment :: Console",
 ]
 
+[project.optional-dependencies]
+dev = ["ruff>=0.4", "build>=1.0"]
+
 [project.scripts]
 awd-builder = "awd_builder.cli:main"
 
@@ -26,4 +29,13 @@ version = { attr = "awd_builder.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-awd_builder = ["templates/*.yaml", "skills/eval-creator/*.md", "skills/workflow-memory/*.md", "commands/*.md"]
+awd-builder = [
+    "resources/templates/*.yaml",
+    "resources/skills/eval-creator/*.md",
+    "resources/skills/workflow-memory/*.md",
+    "resources/commands/*.md",
+]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 120

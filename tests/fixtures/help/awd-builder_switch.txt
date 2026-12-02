@@ -1,0 +1,17 @@
+usage: awd-builder switch [-h] [--plan PLAN] [--force] [--dry-run]
+                          {opencode,claude-code,codex,github-copilot,pi,cursor,antigravity}
+                          [path]
+
+positional arguments:
+  {opencode,claude-code,codex,github-copilot,pi,cursor,antigravity}
+                        target harness (use 'antigravity' or 'agy' for Google
+                        Antigravity)
+  path                  project folder (default: current folder)
+
+options:
+  -h, --help            show this help message and exit
+  --plan PLAN           workflow plan file (use app-workflow-plan.yaml for app
+                        plans)
+  --force               overwrite unmanaged or locally modified target files
+  --dry-run             show planned switch and sync outputs without changing
+                        files

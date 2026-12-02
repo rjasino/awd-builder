@@ -1,0 +1,22 @@
+usage: awd-builder [-h] [--version] command ...
+
+Scaffold and enhance canonical agent workflows with Claude Code, OpenCode,
+Codex, or Antigravity, then sync them to supported workflow harnesses; run
+routing evals and scaffold Spec Kit applications.
+
+positional arguments:
+  command
+    scaffold   create an agentic workflow from a plan file
+    app        scaffold an application project with GitHub Spec Kit
+    enhance    enhance one canonical workflow file from a Markdown plan, then
+               sync harnesses
+    evals      generate and run workflow routing evals
+    sync       sync canonical .awd-builder/canonical workflow files to
+               selected harnesses
+    switch     switch the active harness for shared `.agents/` outputs and re-
+               sync
+    overrides  create a starter harness-specific agent metadata override
+
+options:
+  -h, --help   show this help message and exit
+  --version    show program's version number and exit

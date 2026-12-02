@@ -1,0 +1,8 @@
+usage: awd-builder scaffold init [-h] [--force] [path]
+
+positional arguments:
+  path        project folder (default: current folder)
+
+options:
+  -h, --help  show this help message and exit
+  --force     overwrite an existing plan

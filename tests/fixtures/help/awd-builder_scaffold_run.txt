@@ -1,0 +1,10 @@
+usage: awd-builder scaffold run [-h] [--plan PLAN] [--dry-run] [path]
+
+positional arguments:
+  path         project folder (default: current folder)
+
+options:
+  -h, --help   show this help message and exit
+  --plan PLAN  plan file, relative to the project folder (default: workflow-
+               plan.yaml)
+  --dry-run    print what would happen, including prompts, and change nothing

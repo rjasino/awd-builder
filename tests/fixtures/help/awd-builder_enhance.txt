@@ -1,0 +1,18 @@
+usage: awd-builder enhance [-h] --file FILE --instructions INSTRUCTIONS
+                           [--workflow-plan WORKFLOW_PLAN] [--dry-run]
+                           [path]
+
+positional arguments:
+  path                  project folder (default: current folder)
+
+options:
+  -h, --help            show this help message and exit
+  --file FILE           canonical file under .awd-builder/canonical/agents,
+                        skills, or commands
+  --instructions INSTRUCTIONS
+                        Markdown plan describing the requested enhancements
+  --workflow-plan WORKFLOW_PLAN
+                        workflow configuration file (default: workflow-
+                        plan.yaml)
+  --dry-run             print the enhancement prompt without calling the
+                        generator or syncing

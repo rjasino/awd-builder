@@ -227,7 +227,8 @@ git clone https://github.com/rjasino/awd-builder.git
 cd awd-builder
 python -m venv .venv
 .venv\Scripts\activate
-pip install -e .
+pip install -e ".[dev]"
+python -m unittest discover -s tests
 awd-builder --help
 ```
 
@@ -273,17 +274,21 @@ Local testing does not require a Git tag or push. Tag and push only when you int
 
    Replace `0.1.6` with the version you set, and `main` with the release branch if different. The tag makes the release installable using the version-pinning command in [Install](#install).
 
-Source layout:
+Compatibility note: legacy top-level module imports (`awd_builder.lib`, `awd_builder.app`, `awd_builder.enhance`, `awd_builder.overrides`, `awd_builder.switch`) are deprecated shims in 0.3.x and will be removed in 1.0.0; import from `awd_builder.{cli,core,plan,sync,evals,scaffold}` instead.
 
-| Path                                   | Purpose                                 |
-| -------------------------------------- | --------------------------------------- |
-| `src/awd_builder/cli.py`               | Command-line entry point                |
-| `src/awd_builder/scaffold.py`          | `scaffold` command                      |
-| `src/awd_builder/app.py`               | `app` command (Spec Kit project)        |
-| `src/awd_builder/evals.py`             | `evals` command                         |
-| `src/awd_builder/lib.py`               | Plan validation and agent CLI helpers   |
-| `src/awd_builder/templates/`           | Plan template                           |
-| `src/awd_builder/skills/eval-creator/` | Skill that drafts the routing eval file |
-| `src/awd_builder/skills/workflow-memory/` | Private memory instructions copied into scaffolded workflows |
-| `src/awd_builder/commands/`           | Built-in workflow commands copied into projects |
-| `docs/`                                | Notes and the original plan             |
+Source layout (see [docs/architecture.md](docs/architecture.md) for architecture and dependency rules):
+
+| Path                                              | Purpose                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| `src/awd_builder/cli/`                            | Command-line entry point (`main.py`) and thin `commands/`    |
+| `src/awd_builder/core/`                           | Dependency-free errors, constants, fs, harnesses, process, state |
+| `src/awd_builder/plan/`                           | Plan loading, validation, and route exclusions               |
+| `src/awd_builder/sync/`                           | Canonical-to-harness translation, overrides, manifest, enhance |
+| `src/awd_builder/evals/`                          | Routing evals (components, cases, runner, analysis, report)  |
+| `src/awd_builder/scaffold/`                       | Workflow and Spec Kit application scaffolding                |
+| `src/awd_builder/resources/templates/`            | Plan templates                                               |
+| `src/awd_builder/resources/skills/eval-creator/`  | Skill that drafts the routing eval file                      |
+| `src/awd_builder/resources/skills/workflow-memory/` | Private memory instructions copied into scaffolded workflows |
+| `src/awd_builder/resources/commands/`             | Built-in workflow commands copied into projects              |
+| `tests/`                                          | Unit, golden-output, help-snapshot, and structure tests      |
+| `docs/`                                           | Architecture guide, notes, and plans                         |

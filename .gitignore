@@ -6,4 +6,7 @@ dist/
 .venv/
 .pytest_cache/
 .agents
-docs
+.specify/*
+!.specify/memory/
+.specify/memory/*
+!.specify/memory/constitution.md

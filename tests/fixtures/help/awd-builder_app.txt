@@ -1,0 +1,9 @@
+usage: awd-builder app [-h] action ...
+
+positional arguments:
+  action
+    init      write an app-workflow-plan.yaml template into a project
+    run       scaffold the application project from the plan
+
+options:
+  -h, --help  show this help message and exit
