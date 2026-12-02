@@ -57,6 +57,14 @@ pipx upgrade awd-builder
    awd-builder scaffold init
    ```
 
+   Or answer plain-language questions to let `awd-builder` draft one for you:
+
+   ```bash
+   awd-builder scaffold interview
+   ```
+
+   You can also start from a domain preset with `--template`: `general` (default), `operations`, `research`, or `software`.
+
    Open `workflow-plan.yaml`, set `generator` (the CLI that authors your files), list your target `harnesses`, and describe the `agents`, `skills`, and `commands` you want.
 
 2. **Preview, then scaffold**:
@@ -294,6 +302,15 @@ Routing evals test whether a target harness routes user prompts to the expected 
    awd-builder evals diagnose
    ```
 
+4. **Run outcome and negative gate evals** (`evals/outcomes.yaml`):
+
+   Define deterministic `script`, negative `gate` (`blocked: true`), and `outcome` (`must_include` / `must_not_include`) cases in `evals/outcomes.yaml`, then run:
+
+   ```bash
+   awd-builder evals run --harness codex --suite outcomes
+   awd-builder evals run --harness codex --suite all
+   ```
+
 ---
 
 ### 6. Application projects (Spec Kit)
@@ -323,13 +340,43 @@ For building an application with [GitHub Spec Kit](https://github.com/github/spe
 
 ---
 
+### 7. Deterministic scripts and gates
+
+For rules that must **never** vary (eligibility checks, payment verification, schema validation) or actions requiring **human approval**, define `scripts:` and `gates:` in `workflow-plan.yaml`:
+
+```yaml
+scripts:
+  - name: check-payment
+    description: Verify order payment status before fulfillment.
+    runtime: python
+    input_schema:
+      type: object
+      required: [order_id]
+    output_schema:
+      type: object
+      required: [paid]
+
+gates:
+  - name: require-paid-order
+    kind: script
+    script: check-payment
+    applies_to: [agent/fulfillment, command/ship]
+    when: before
+    on_fail: block
+```
+
+`scaffold run` creates starter scripts under `.awd-builder/canonical/scripts/<name>/` and gate definitions under `.awd-builder/canonical/gates/`. During `sync`, matching agents and commands receive a `## Mandatory Gates` section, and harnesses without native pre-execution hooks surface a sync warning.
+
+---
+
 ## Command reference
 
 `[p]` is an optional project path (defaults to the current directory). Run any command with `--help` for all options.
 
 | Command | Purpose |
 | --- | --- |
-| `awd-builder scaffold init [p]` | Write a `workflow-plan.yaml` template into a project |
+| `awd-builder scaffold init [p]` | Write a `workflow-plan.yaml` template into a project (`--template general\|operations\|research\|software`) |
+| `awd-builder scaffold interview [p]` | Answer plain-language questions to generate a validated `workflow-plan.yaml` |
 | `awd-builder scaffold run [p]` | Generate missing canonical files and sync selected harnesses |
 | `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Update one canonical file from Markdown instructions, then sync |
 | `awd-builder sync [p]` | Sync `.awd-builder/canonical/` components to selected harnesses |
@@ -339,6 +386,8 @@ For building an application with [GitHub Spec Kit](https://github.com/github/spe
 | `awd-builder evals init [p]` | Generate routing eval cases in `evals/routing.yaml` |
 | `awd-builder evals run [p] --harness H` | Run routing evals against a harness and save reports |
 | `awd-builder evals diagnose [p]` | Re-analyze failed cases from saved eval results |
+| `awd-builder runs log [p] --route R --status S` | Append a structured run event to `.awd-builder/runs/trace.jsonl` |
+| `awd-builder runs summary [p]` | Summarize workflow run history (`--json` supported) |
 | `awd-builder app init [p]` | Write an `app-workflow-plan.yaml` template into a project |
 | `awd-builder app run [p]` | Scaffold a Spec Kit application for selected harnesses |
 

@@ -10,29 +10,48 @@ EVAL_ROUTE_PATTERN = re.compile(r"^(agent|skill|command)/(?:[a-z0-9*?]+(?:-[a-z0
 PLAN_FILE = "workflow-plan.yaml"
 APP_PLAN_FILE = "app-workflow-plan.yaml"
 EVAL_FILE = "evals/routing.yaml"
+OUTCOME_EVAL_FILE = "evals/outcomes.yaml"
+EVAL_SUITES = ("routing", "outcomes", "all")
 STATE_FILE = ".awd-builder/state.json"
 STATE_GITIGNORE = f"/{STATE_FILE}"
 MEMORY_DIR = ".awd-builder/memory"
 MEMORY_FILE = f"{MEMORY_DIR}/memories.json"
 MEMORY_GITIGNORE = f"/{MEMORY_DIR}/"
 MEMORY_SKILL_NAME = "workflow-memory"
+RUNS_DIR = ".awd-builder/runs"
+TRACE_FILE = f"{RUNS_DIR}/trace.jsonl"
+RUNS_GITIGNORE = f"/{RUNS_DIR}/"
+TRACE_SKILL_NAME = "workflow-trace"
 
 CANONICAL_ROOT = Path(".awd-builder/canonical")
 CANONICAL_AGENTS = CANONICAL_ROOT / "agents"
 CANONICAL_COMMANDS = CANONICAL_ROOT / "commands"
 CANONICAL_SKILLS = CANONICAL_ROOT / "skills"
+CANONICAL_SCRIPTS = CANONICAL_ROOT / "scripts"
+CANONICAL_GATES = CANONICAL_ROOT / "gates"
 LEGACY_CANONICAL_AGENTS = Path(".agents/agents")
 LEGACY_CANONICAL_COMMANDS = Path(".agents/commands")
 LEGACY_CANONICAL_SKILLS = Path(".agents/skills")
 ITEM_KINDS = ("agents", "skills", "commands")
+SCRIPT_RUNTIMES = ("python", "shell", "node")
+GATE_KINDS = ("script", "approval")
+GATE_PHASES = ("before", "after")
+GATE_FAIL_ACTIONS = ("block", "escalate")
 
 PACKAGE_DIR = Path(__file__).resolve().parent.parent
 RESOURCES_DIR = PACKAGE_DIR / "resources"
 PLAN_TEMPLATE = RESOURCES_DIR / "templates" / "workflow-plan.template.yaml"
+PLAN_PRESETS = {
+    "general": PLAN_TEMPLATE,
+    "operations": RESOURCES_DIR / "templates" / "presets" / "operations.yaml",
+    "research": RESOURCES_DIR / "templates" / "presets" / "research.yaml",
+    "software": RESOURCES_DIR / "templates" / "presets" / "software.yaml",
+}
 APP_PLAN_TEMPLATE = RESOURCES_DIR / "templates" / "app-workflow-plan.template.yaml"
 EVAL_CREATOR_DIR = RESOURCES_DIR / "skills" / "eval-creator"
 MEMORY_SKILL_DIR = RESOURCES_DIR / "skills" / MEMORY_SKILL_NAME
 MEMORY_COMMAND_FILE = RESOURCES_DIR / "commands" / "memory.md"
+TRACE_SKILL_DIR = RESOURCES_DIR / "skills" / TRACE_SKILL_NAME
 
 TOOLS = {
     "claude-code": {

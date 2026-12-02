@@ -10,6 +10,7 @@ from ..core.constants import (
     MEMORY_GITIGNORE,
     MEMORY_SKILL_DIR,
     MEMORY_SKILL_NAME,
+    RUNS_GITIGNORE,
     STATE_GITIGNORE,
 )
 from ..core.fs import ensure_gitignore_rules
@@ -23,6 +24,7 @@ def ensure_gitignore(target):
         (
             ("# Private awd-builder workflow memory", MEMORY_GITIGNORE),
             ("# Local awd-builder active harness state", STATE_GITIGNORE),
+            ("# Local awd-builder workflow run traces", RUNS_GITIGNORE),
         ),
     )
 

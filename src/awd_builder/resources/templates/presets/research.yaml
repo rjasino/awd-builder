@@ -1,0 +1,42 @@
+# Research & analysis workflow plan preset (`awd-builder scaffold init --template research`).
+
+name: research-workflow
+generator: claude-code
+
+harnesses:
+  - claude-code
+
+model: sonnet
+
+sync:
+  exclude: []
+
+evals:
+  exclude: []
+
+folders:
+  - docs
+  - sources
+  - briefs
+
+agents:
+  - name: synthesizer
+    description: Gathers evidence from sources, compares findings, and drafts structured briefs. Use when researching a topic or preparing a decision memo.
+    instructions: |
+      Read relevant materials in sources/ and docs/.
+      Use the source-verification skill to distinguish verified facts from assumptions.
+      Write a concise, cited brief without inventing unsupported claims.
+
+skills:
+  - name: source-verification
+    description: Audits claims against primary sources, notes confidence levels, and flags gaps. Use when reviewing research drafts or validating facts.
+    instructions: |
+      Check each key claim against available sources.
+      Label claims as Verified, Inferred, or Unverified, and list open questions.
+
+commands:
+  - name: brief
+    description: Produce a structured research brief on a topic or source set.
+    instructions: |
+      Research $ARGUMENTS using the source-verification skill.
+      Deliver an executive summary, key findings with citations, and open questions.

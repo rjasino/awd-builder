@@ -1,0 +1,201 @@
+"""Scaffold and execute deterministic canonical scripts and gates."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS
+from .prompts import print_step
+
+ENTRYPOINTS = {
+    "python": "run.py",
+    "shell": "run.sh",
+    "node": "run.js",
+}
+
+
+def script_entrypoint(runtime: str) -> str:
+    """Return the default entrypoint filename for a script runtime."""
+    return ENTRYPOINTS.get(runtime, "run.py")
+
+
+def _python_starter(script):
+    """Render a deterministic Python starter script with input-schema checks."""
+    name = script["name"]
+    desc = script["description"]
+    required_in = (script.get("input_schema") or {}).get("required") or []
+    required_out = (script.get("output_schema") or {}).get("required") or []
+    out_fields = {key: True if key in ("ok", "paid", "passed", "valid") else "" for key in required_out}
+    if "ok" not in out_fields:
+        out_fields["ok"] = True
+    return (
+        f'"""Deterministic script: {name} - {desc}"""\n\n'
+        "import json\n"
+        "import sys\n\n"
+        f"REQUIRED_INPUTS = {required_in!r}\n"
+        f"DEFAULT_OUTPUT = {out_fields!r}\n\n\n"
+        "def main():\n"
+        '    raw = sys.stdin.read().strip() or "{}"\n'
+        "    payload = json.loads(raw)\n"
+        "    missing = [key for key in REQUIRED_INPUTS if key not in payload]\n"
+        "    if missing:\n"
+        '        print(json.dumps({"ok": False, "error": f"missing required inputs: {missing}"}))\n'
+        "        return 1\n"
+        "    result = dict(DEFAULT_OUTPUT)\n"
+        "    print(json.dumps(result))\n"
+        "    return 0\n\n\n"
+        'if __name__ == "__main__":\n'
+        "    raise SystemExit(main())\n"
+    )
+
+
+def _shell_starter(script):
+    """Render a starter shell script."""
+    return (
+        "#!/usr/bin/env sh\n"
+        f"# Deterministic script: {script['name']} - {script['description']}\n"
+        "set -eu\n"
+        'printf \'{"ok": true}\\n\'\n'
+    )
+
+
+def _node_starter(script):
+    """Render a starter Node.js script."""
+    return (
+        f"// Deterministic script: {script['name']} - {script['description']}\n"
+        'const fs = require("fs");\n'
+        'const raw = fs.readFileSync(0, "utf8").trim() || "{}";\n'
+        "JSON.parse(raw);\n"
+        'console.log(JSON.stringify({ ok: true }));\n'
+    )
+
+
+def _starter_content(script, runtime):
+    if runtime == "shell":
+        return _shell_starter(script)
+    if runtime == "node":
+        return _node_starter(script)
+    return _python_starter(script)
+
+
+def scaffold_scripts_and_gates(plan: dict[str, Any], target: Path, dry_run: bool) -> None:
+    """Create canonical script and gate files defined in the plan (keeping existing files)."""
+    scripts = plan.get("scripts") or []
+    gates = plan.get("gates") or []
+    if not scripts and not gates:
+        return
+
+    print_step("Scripts and gates")
+    if not dry_run:
+        (target / CANONICAL_SCRIPTS).mkdir(parents=True, exist_ok=True)
+        (target / CANONICAL_GATES).mkdir(parents=True, exist_ok=True)
+
+    for script in scripts:
+        name = str(script["name"])
+        runtime = script.get("runtime", "python")
+        entry_name = script_entrypoint(runtime)
+        script_dir = target / CANONICAL_SCRIPTS / name
+        spec_path = script_dir / "spec.yaml"
+        entry_path = script_dir / entry_name
+        spec_data = {
+            "name": name,
+            "description": script["description"],
+            "runtime": runtime,
+            "entrypoint": entry_name,
+            "input_schema": script.get("input_schema") or {"type": "object"},
+            "output_schema": script.get("output_schema") or {"type": "object"},
+        }
+        if dry_run:
+            print(f"  [script] {name} -> {(CANONICAL_SCRIPTS / name).as_posix()}/")
+            continue
+        script_dir.mkdir(parents=True, exist_ok=True)
+        if not spec_path.exists():
+            spec_path.write_text(yaml.safe_dump(spec_data, sort_keys=False), encoding="utf-8")
+        if not entry_path.exists():
+            entry_path.write_text(_starter_content(script, runtime), encoding="utf-8")
+            print(f"  [script] ok {(CANONICAL_SCRIPTS / name / entry_name).as_posix()}")
+        else:
+            print(f"  [script] kept existing {(CANONICAL_SCRIPTS / name / entry_name).as_posix()}")
+
+    for gate in gates:
+        name = str(gate["name"])
+        gate_path = target / CANONICAL_GATES / f"{name}.yaml"
+        gate_data = {
+            "name": name,
+            "kind": gate["kind"],
+            "applies_to": list(gate["applies_to"]),
+            "when": gate.get("when", "before"),
+            "on_fail": gate.get("on_fail", "block"),
+        }
+        if gate.get("script"):
+            gate_data["script"] = gate["script"]
+        if gate.get("message"):
+            gate_data["message"] = gate["message"]
+        if gate.get("description"):
+            gate_data["description"] = gate["description"]
+        if dry_run:
+            print(f"  [gate] {name} -> {(CANONICAL_GATES / f'{name}.yaml').as_posix()}")
+            continue
+        if not gate_path.exists():
+            gate_path.write_text(yaml.safe_dump(gate_data, sort_keys=False), encoding="utf-8")
+            print(f"  [gate] ok {(CANONICAL_GATES / f'{name}.yaml').as_posix()}")
+        else:
+            print(f"  [gate] kept existing {(CANONICAL_GATES / f'{name}.yaml').as_posix()}")
+
+
+def run_script_with_schema(
+    script_dir: Path | str,
+    payload: dict[str, Any],
+    *,
+    timeout: int = 30,
+) -> tuple[bool, dict[str, Any] | None, str | None]:
+    """Execute a canonical script with JSON stdin and validate required input/output keys."""
+    script_dir = Path(script_dir)
+    spec = yaml.safe_load((script_dir / "spec.yaml").read_text(encoding="utf-8"))
+    runtime = spec.get("runtime", "python")
+    entry = script_dir / spec.get("entrypoint", script_entrypoint(runtime))
+
+    required_in = (spec.get("input_schema") or {}).get("required") or []
+    missing_in = [key for key in required_in if key not in payload]
+    if missing_in:
+        return False, None, f"input schema missing required field(s): {', '.join(missing_in)}"
+
+    if runtime == "python":
+        cmd = [sys.executable, str(entry)]
+    elif runtime == "node":
+        cmd = ["node", str(entry)]
+    else:
+        cmd = ["sh", str(entry)]
+
+    proc = subprocess.run(
+        cmd,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+    if proc.returncode != 0:
+        return False, None, (proc.stderr or proc.stdout).strip() or f"exit code {proc.returncode}"
+
+    try:
+        output = json.loads(proc.stdout.strip() or "{}")
+    except json.JSONDecodeError as error:
+        return False, None, f"script output is not valid JSON: {error}"
+
+    if not isinstance(output, dict):
+        return False, None, "script output must be a JSON object"
+
+    required_out = (spec.get("output_schema") or {}).get("required") or []
+    missing_out = [key for key in required_out if key not in output]
+    if missing_out:
+        return False, output, f"output schema missing required field(s): {', '.join(missing_out)}"
+
+    return True, output, None

@@ -4,7 +4,7 @@ import argparse
 import sys
 
 from .. import __version__
-from .commands import app, enhance, evals, overrides, scaffold, switch, sync
+from .commands import app, enhance, evals, overrides, runs, scaffold, switch, sync
 
 
 def build_parser():
@@ -26,6 +26,7 @@ def build_parser():
     sync.register(subparsers)
     switch.register(subparsers)
     overrides.register(subparsers)
+    runs.register(subparsers)
     return parser
 
 

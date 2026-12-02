@@ -1,4 +1,6 @@
 usage: awd-builder evals run [-h] [--plan PLAN] [--evals EVALS]
+                             [--suite {routing,outcomes,all}]
+                             [--outcomes OUTCOMES]
                              --harness {opencode,claude-code,codex,antigravity}
                              [--only ID] [--timeout TIMEOUT] [--output OUTPUT]
                              [--summary SUMMARY] [--no-analysis] [--dry-run]
@@ -13,6 +15,11 @@ options:
                         workflow-plan.yaml)
   --evals EVALS         eval file, relative to the project folder (default:
                         evals/routing.yaml)
+  --suite {routing,outcomes,all}
+                        eval suite to run: routing, outcomes, or all (default:
+                        routing)
+  --outcomes OUTCOMES   outcome eval file, relative to the project folder
+                        (default: evals/outcomes.yaml)
   --harness {opencode,claude-code,codex,antigravity}
                         selected workflow harness to evaluate
   --only ID             run only this case id (repeatable)

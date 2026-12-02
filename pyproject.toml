@@ -29,10 +29,12 @@ version = { attr = "awd_builder.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-awd-builder = [
+awd_builder = [
     "resources/templates/*.yaml",
+    "resources/templates/presets/*.yaml",
     "resources/skills/eval-creator/*.md",
     "resources/skills/workflow-memory/*.md",
+    "resources/skills/workflow-trace/*.md",
     "resources/commands/*.md",
 ]
 

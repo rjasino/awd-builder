@@ -1,6 +1,7 @@
-# Workflow plan template.
-# Written into <project>/workflow-plan.yaml by `awd-builder scaffold init <project>`.
-# Replace the example values, then run: awd-builder scaffold run <project>
+# Workflow plan template (general, domain-agnostic).
+# Written into <project>/workflow-plan.yaml by `awd-builder scaffold init [project]`.
+# Or run `awd-builder scaffold interview` to generate a plan from a guided Q&A.
+# Replace the example values, then run: awd-builder scaffold run [project]
 
 # Name of the workflow. Used in messages and in the eval file.
 name: my-workflow
@@ -31,10 +32,6 @@ model: sonnet
 # command/<pattern>; for example, skill/speckit-*.
 sync:
   exclude: []
-  # - skill/speckit-*
-  # - skill/skill-creator
-  # - skill/command-creator
-  # - skill/eval-creator
 
 # Optional third-party skills to install via `npx skills add` during `scaffold run`.
 # Omit this to install the default helpers (skill-creator and command-creator),
@@ -46,43 +43,49 @@ sync:
 #     skill: command-creator
 
 # Canonical routes or wildcard patterns to leave out of routing eval generation and runs.
-# Use agent/<pattern>, skill/<pattern>, or command/<pattern>; for example, skill/speckit-*.
 evals:
   exclude: []
 
 # Folders to create in the project, relative to its root.
 folders:
   - docs
-  - scripts
+  - inputs
+  - outputs
 
-# Agents to create as canonical Markdown files under .agents/agents, then sync.
+# Rule of thumb — Deterministic vs. Agentic:
+#   - Use agents/skills/commands for judgment, synthesis, classification, and drafting.
+#   - Keep fixed rules, thresholds, and irreversible actions explicit as checklists or
+#     human-approval checkpoints before anything is finalized.
+
+# Agents to create as canonical Markdown files under .awd-builder/canonical/agents, then sync.
 agents:
-  - name: planner
-    description: Breaks a feature request into ordered implementation tasks. Use when the user asks for a plan or a task breakdown before coding.
+  - name: triage
+    description: Classifies incoming requests, checks required details, and recommends next actions. Use when a new request or item needs to be reviewed and routed.
     # Optional: model for this generated agent. This is separate from the
     # top-level generator model. For an OpenCode target, use provider/model;
     # for Antigravity, use inherit, flash, or pro.
     # model: sonnet
     instructions: |
-      Read the request and any relevant docs in docs/.
-      Produce a numbered task list. Each task has a short title and acceptance criteria.
-      Do not edit code.
+      Read the incoming request and any supporting notes in docs/ or inputs/.
+      Apply the decision-checklist skill to verify all required information is present.
+      Summarize the classification, highlight any missing details or risks, and propose next steps.
+      Ask for human confirmation before any irreversible action.
 
-# Skills to create under .agents/skills using the Agent Skills standard.
+# Skills to create under .awd-builder/canonical/skills using the Agent Skills standard.
 # The description is what the agent uses to decide when to load the skill, so make it specific.
 skills:
-  - name: code-review
-    description: Reviews code changes for bugs, regressions, and missing tests. Use when the user asks to review a diff, a file, or a pull request.
+  - name: decision-checklist
+    description: Evaluates a request against required criteria, policies, and edge cases. Use when checking completeness, compliance, or readiness before proceeding.
     instructions: |
-      Read the changed files and the surrounding code.
-      List findings by severity with file and line references.
-      Note any missing tests. Suggest fixes but do not apply them.
+      Check the request against the stated requirements and policy rules.
+      List any missing fields, ambiguities, or policy exceptions clearly.
+      Recommend "proceed", "needs-info", or "escalate" with a short rationale.
 
-# Commands to create as canonical Markdown files under .agents/commands, then sync.
+# Commands to create as canonical Markdown files under .awd-builder/canonical/commands, then sync.
 # The built-in /memory command is scaffolded separately; do not name a custom command "memory".
 commands:
-  - name: review
-    description: Review the given files or paths for bugs and missing tests.
+  - name: process
+    description: Process an incoming item or request and summarize recommended next actions.
     instructions: |
-      Review $ARGUMENTS for bugs and missing tests.
-      Use the code-review skill's checklist.
+      Review $ARGUMENTS using the decision-checklist skill.
+      Produce a concise summary, status (proceed / needs-info / escalate), and next steps.

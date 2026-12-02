@@ -1,13 +1,21 @@
 """Validation rules for workflow-plan.yaml."""
 
+from __future__ import annotations
+
 from pathlib import Path
+from typing import Any
 
 from ..core.constants import (
     ANTIGRAVITY_AGENT_MODELS,
+    EVAL_ROUTE_PATTERN,
+    GATE_FAIL_ACTIONS,
+    GATE_KINDS,
+    GATE_PHASES,
     GENERATOR_NAMES,
     ITEM_KINDS,
     NAME_PATTERN,
     OPENCODE_MODEL_PATTERN,
+    SCRIPT_RUNTIMES,
     WORKFLOW_HARNESS_NAMES,
 )
 from ..core.errors import WorkflowError
@@ -79,6 +87,78 @@ def validate_plan(plan):
                         f"{where} must be one of: {', '.join(ANTIGRAVITY_AGENT_MODELS)} "
                         "when targeting Antigravity"
                     )
+
+    script_names = check_scripts(plan.get("scripts"))
+    check_gates(plan.get("gates"), script_names)
+
+
+def check_scripts(scripts: list[dict[str, Any]] | None) -> set[str]:
+    """Validate optional deterministic script definitions and return their names."""
+    if scripts is None:
+        return set()
+    if not isinstance(scripts, list):
+        raise WorkflowError("'scripts' must be a list")
+    names = set()
+    for item in scripts:
+        if not isinstance(item, dict) or not item.get("name") or not item.get("description"):
+            raise WorkflowError("every entry in 'scripts' needs a 'name' and a 'description'")
+        name = str(item["name"])
+        if not NAME_PATTERN.match(name):
+            raise WorkflowError(f"script name '{name}' must be kebab-case, for example check-payment")
+        if name in names:
+            raise WorkflowError(f"script name '{name}' is defined more than once")
+        names.add(name)
+        runtime = item.get("runtime", "python")
+        if runtime not in SCRIPT_RUNTIMES:
+            raise WorkflowError(
+                f"script '{name}' runtime must be one of: {', '.join(SCRIPT_RUNTIMES)}"
+            )
+        for schema_key in ("input_schema", "output_schema"):
+            schema = item.get(schema_key)
+            if schema is not None and not isinstance(schema, dict):
+                raise WorkflowError(f"script '{name}' '{schema_key}' must be a mapping")
+    return names
+
+
+def check_gates(gates: list[dict[str, Any]] | None, script_names: set[str]) -> None:
+    """Validate optional deterministic and approval gate definitions."""
+    if gates is None:
+        return
+    if not isinstance(gates, list):
+        raise WorkflowError("'gates' must be a list")
+    names = set()
+    for item in gates:
+        if not isinstance(item, dict) or not item.get("name") or not item.get("kind"):
+            raise WorkflowError("every entry in 'gates' needs a 'name' and a 'kind'")
+        name = str(item["name"])
+        if not NAME_PATTERN.match(name):
+            raise WorkflowError(f"gate name '{name}' must be kebab-case, for example require-paid-order")
+        if name in names:
+            raise WorkflowError(f"gate name '{name}' is defined more than once")
+        names.add(name)
+        kind = item["kind"]
+        if kind not in GATE_KINDS:
+            raise WorkflowError(f"gate '{name}' kind must be one of: {', '.join(GATE_KINDS)}")
+        if kind == "script":
+            script = item.get("script")
+            if not script or not isinstance(script, str):
+                raise WorkflowError(f"script gate '{name}' must specify 'script'")
+            if script_names and script not in script_names:
+                raise WorkflowError(f"gate '{name}' references unknown script '{script}'")
+        applies_to = item.get("applies_to")
+        if not isinstance(applies_to, list) or not applies_to:
+            raise WorkflowError(f"gate '{name}' must define a non-empty 'applies_to' route list")
+        for route in applies_to:
+            if not isinstance(route, str) or not EVAL_ROUTE_PATTERN.fullmatch(route):
+                raise WorkflowError(
+                    f"gate '{name}' applies_to route '{route}' must look like agent/<name> or command/<name>"
+                )
+        when = item.get("when", "before")
+        if when not in GATE_PHASES:
+            raise WorkflowError(f"gate '{name}' 'when' must be one of: {', '.join(GATE_PHASES)}")
+        on_fail = item.get("on_fail", "block")
+        if on_fail not in GATE_FAIL_ACTIONS:
+            raise WorkflowError(f"gate '{name}' 'on_fail' must be one of: {', '.join(GATE_FAIL_ACTIONS)}")
 
 
 def check_folders(folders):

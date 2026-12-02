@@ -2,8 +2,9 @@ usage: awd-builder scaffold [-h] action ...
 
 positional arguments:
   action
-    init      write a workflow-plan.yaml template into a project
-    run       scaffold the workflow described in the plan
+    init       write a workflow-plan.yaml template into a project
+    interview  answer plain-language questions to generate workflow-plan.yaml
+    run        scaffold the workflow described in the plan
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help   show this help message and exit

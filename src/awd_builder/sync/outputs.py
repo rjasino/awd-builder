@@ -13,6 +13,13 @@ from ..core.errors import WorkflowError
 from ..core.harnesses import resolve_active_agents_harness
 from ..plan.exclusions import is_route_excluded
 from ..plan.validation import check_opencode_model
+from .gates import (
+    append_gate_instructions,
+    gate_enforcement_warnings,
+    load_canonical_gates,
+    load_canonical_scripts,
+    matching_gates,
+)
 from .markdown import (
     component_description,
     component_name,
@@ -34,13 +41,14 @@ SPEC_KIT_INTEGRATIONS = {
 }
 
 
-def agent_output(harness, source, overrides=None):
+def agent_output(harness, source, overrides=None, *, gates=(), scripts=None):
     """Render one canonical agent file for the target harness."""
     overrides = overrides or {}
     metadata, body = markdown_parts(source)
     name = component_name(metadata, source)
     description = component_description(metadata, source)
     model = metadata.get("model")
+    body = append_gate_instructions(body, matching_gates(gates, f"agent/{name}"), scripts or {})
 
     if harness == "claude-code":
         fields = {"name": name, "description": description}
@@ -101,11 +109,12 @@ def agent_output(harness, source, overrides=None):
     return fallback_skill("agent", name, description, body, overrides)
 
 
-def command_output(harness, source):
+def command_output(harness, source, *, gates=(), scripts=None):
     """Render one canonical command file for the target harness."""
     metadata, body = markdown_parts(source)
     name = component_name(metadata, source)
     description = component_description(metadata, source)
+    body = append_gate_instructions(body, matching_gates(gates, f"command/{name}"), scripts or {})
 
     if harness in ("claude-code", "cursor"):
         directory = ".claude/commands" if harness == "claude-code" else ".cursor/commands"
@@ -187,6 +196,8 @@ def build_outputs(target, harnesses, *, active_agents_harness=None, exclusions=(
     skills_dir = target / CANONICAL_SKILLS
     agents_dir = target / CANONICAL_AGENTS
     commands_dir = target / CANONICAL_COMMANDS
+    gates = load_canonical_gates(target)
+    scripts = load_canonical_scripts(target)
     fallback_skills = {}
     if active_agents_harness is None:
         active_agents_harness = resolve_active_agents_harness(target, harnesses)
@@ -204,7 +215,9 @@ def build_outputs(target, harnesses, *, active_agents_harness=None, exclusions=(
                 if is_component_excluded("agent", source, exclusions):
                     continue
                 overrides = agent_overrides(target, harness, source)
-                destination, content = agent_output(harness, source, overrides)
+                destination, content = agent_output(harness, source, overrides, gates=gates, scripts=scripts)
+                agent_route = f"agent/{component_name(markdown_parts(source)[0], source)}"
+                warnings.extend(gate_enforcement_warnings(harness, agent_route, matching_gates(gates, agent_route)))
                 if harness == "pi":
                     warnings.append(
                         f"{harness}: agent '{source.stem}' exported as a skill fallback; isolated subagent/model behavior is not preserved"
@@ -221,7 +234,9 @@ def build_outputs(target, harnesses, *, active_agents_harness=None, exclusions=(
         for source in command_sources:
             if is_component_excluded("command", source, exclusions):
                 continue
-            destination, content = command_output(harness, source)
+            destination, content = command_output(harness, source, gates=gates, scripts=scripts)
+            cmd_route = f"command/{component_name(markdown_parts(source)[0], source)}"
+            warnings.extend(gate_enforcement_warnings(harness, cmd_route, matching_gates(gates, cmd_route)))
             if harness in ("codex", "antigravity") and not is_active_agents:
                 warnings.append(
                     f"{harness}: skipped .agents/skills/awd-command-{source.stem} because '{active_agents_harness}' is the active .agents/ harness"

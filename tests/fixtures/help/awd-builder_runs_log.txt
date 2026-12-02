@@ -1,0 +1,18 @@
+usage: awd-builder runs log [-h] --route ROUTE
+                            --status {pass,blocked,fail,escalated}
+                            [--harness HARNESS] [--model MODEL]
+                            [--script SCRIPT] [--notes NOTES]
+                            [path]
+
+positional arguments:
+  path                  project folder (default: current folder)
+
+options:
+  -h, --help            show this help message and exit
+  --route ROUTE         canonical route (e.g. agent/triage or command/process)
+  --status {pass,blocked,fail,escalated}
+                        run outcome status
+  --harness HARNESS     harness used for the run
+  --model MODEL         model used for the run
+  --script SCRIPT       script invoked (repeatable)
+  --notes NOTES         short note or failure reason

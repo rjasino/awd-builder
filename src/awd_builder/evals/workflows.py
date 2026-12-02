@@ -14,6 +14,7 @@ from ..core.constants import (
     EVAL_CREATOR_DIR,
     EVAL_FILE,
     GENERATOR_NAMES,
+    OUTCOME_EVAL_FILE,
     PLAN_FILE,
     TOOLS,
 )
@@ -24,6 +25,7 @@ from ..plan.loader import load_plan
 from ..sync.engine import ensure_canonical_layout
 from .analysis import analyze_in_isolation
 from .cases import fallback_route_aliases, load_cases
+from .outcomes import execute_outcome_cases, load_outcome_cases, save_outcome_report
 from .components import (
     DEFAULT_RESULTS_FILE,
     component_drift,
@@ -135,9 +137,38 @@ def init(args):
     return 0
 
 
+def _run_outcomes_suite(target, args, eval_harness):
+    outcomes_path = (target / getattr(args, "outcomes", OUTCOME_EVAL_FILE)).resolve()
+    cases = load_outcome_cases(outcomes_path)
+    if args.only:
+        cases = [c for c in cases if c["id"] in args.only]
+        if not cases:
+            raise WorkflowError(f"no outcome case matches --only {', '.join(args.only)}")
+    print(f"\nRunning {len(cases)} outcome/gate case(s) in {target}\n")
+    results = execute_outcome_cases(
+        target, cases, harness=eval_harness, timeout=args.timeout, dry_run=args.dry_run
+    )
+    if not args.dry_run:
+        report_path = save_outcome_report(target / "evals/outcome-results.json", results)
+        passed = sum(1 for r in results if r["passed"])
+        print(f"\n{passed}/{len(results)} outcome/gate cases passed")
+        print(f"outcome results saved to {report_path}")
+    return 1 if any(not r["passed"] for r in results) else 0
+
+
 def run(args):
-    """Run routing evals against a selected harness."""
+    """Run routing and/or outcome evals against a selected harness."""
+    suite = getattr(args, "suite", "routing")
     target = Path(args.path).resolve()
+    if suite == "outcomes":
+        try:
+            plan = load_plan((target / args.plan).resolve())
+            eval_harness = resolve_eval_harness(plan, getattr(args, "harness", None))
+            return _run_outcomes_suite(target, args, eval_harness)
+        except WorkflowError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
+
     output_arg = getattr(args, "output", DEFAULT_RESULTS_FILE)
     summary_arg = getattr(args, "summary", DEFAULT_SUMMARY_FILE)
     output_path = (target / output_arg).resolve()
@@ -249,10 +280,17 @@ def run(args):
         return 2
     print(f"results saved to {output_path}")
     print(f"summary saved to {summary_path}")
+    outcome_code = 0
+    if suite == "all":
+        try:
+            outcome_code = _run_outcomes_suite(target, args, eval_harness)
+        except WorkflowError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     if failed:
         print(f"failed: {', '.join(failed)}")
         return 1
-    return 0
+    return outcome_code
 
 
 def diagnose(args):

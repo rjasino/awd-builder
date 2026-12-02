@@ -16,6 +16,7 @@ positional arguments:
     switch     switch the active harness for shared `.agents/` outputs and re-
                sync
     overrides  create a starter harness-specific agent metadata override
+    runs       log and summarize workflow run traces
 
 options:
   -h, --help   show this help message and exit

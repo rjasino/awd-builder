@@ -368,9 +368,20 @@ Package data is declared in `pyproject.toml` (`[tool.setuptools.package-data]`);
 
 ---
 
-## 9. Tests
+## 9. Setup and Tests
 
-Run: `python -m unittest discover -s tests` (the tests use `unittest`; `pytest` is not installed in `.venv` but can run them).
+Set up a local editable environment:
+
+```bash
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux:        source .venv/bin/activate
+pip install -e ".[dev]"
+python -m unittest discover -s tests
+awd-builder --help
+```
+
+Run tests anytime with `python -m unittest discover -s tests` (the suite uses `unittest`; `pytest` is not required but can run them).
 
 | File | Covers |
 | --- | --- |

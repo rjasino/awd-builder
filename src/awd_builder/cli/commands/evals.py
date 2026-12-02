@@ -1,7 +1,7 @@
 """CLI subcommand: awd-builder evals."""
 
 from ... import evals as evals_pkg
-from ...core.constants import EVAL_FILE, EVAL_HARNESS_NAMES, PLAN_FILE
+from ...core.constants import EVAL_FILE, EVAL_HARNESS_NAMES, EVAL_SUITES, OUTCOME_EVAL_FILE, PLAN_FILE
 from ...evals.components import DEFAULT_RESULTS_FILE
 from ...evals.report import DEFAULT_SUMMARY_FILE
 from ...evals.runner import DEFAULT_TIMEOUT
@@ -36,6 +36,17 @@ def register(subparsers):
     run_parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
     run_parser.add_argument("--plan", default=PLAN_FILE, help=f"plan file, relative to the project folder (default: {PLAN_FILE})")
     run_parser.add_argument("--evals", default=EVAL_FILE, help=f"eval file, relative to the project folder (default: {EVAL_FILE})")
+    run_parser.add_argument(
+        "--suite",
+        choices=EVAL_SUITES,
+        default="routing",
+        help="eval suite to run: routing, outcomes, or all (default: %(default)s)",
+    )
+    run_parser.add_argument(
+        "--outcomes",
+        default=OUTCOME_EVAL_FILE,
+        help=f"outcome eval file, relative to the project folder (default: {OUTCOME_EVAL_FILE})",
+    )
     run_parser.add_argument(
         "--harness",
         choices=EVAL_HARNESS_NAMES,

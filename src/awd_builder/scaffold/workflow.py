@@ -9,6 +9,8 @@ from ..core.constants import (
     MEMORY_DIR,
     MEMORY_SKILL_NAME,
     TOOLS,
+    TRACE_SKILL_DIR,
+    TRACE_SKILL_NAME,
 )
 from ..core.errors import WorkflowError
 from ..core.harnesses import resolve_active_agents_harness
@@ -24,6 +26,7 @@ from ..plan.exclusions import (
 from ..sync.engine import sync_workflow
 from .memory import copy_missing_files, install_memory_files
 from .prompts import build_prompt, print_step
+from .scripts import scaffold_scripts_and_gates
 
 EXTERNAL_SKILLS = DEFAULT_EXTERNAL_SKILLS
 AGENT_TIMEOUT = 900
@@ -96,6 +99,9 @@ def scaffold(plan, target, dry_run):
             print(f"  kept existing {eval_dst.relative_to(target)}")
 
     install_memory_files(target, tool, dry_run)
+    if not dry_run:
+        copy_missing_files(TRACE_SKILL_DIR, target / CANONICAL_SKILLS / TRACE_SKILL_NAME)
+    scaffold_scripts_and_gates(plan, target, dry_run)
 
     print_step("Agents, skills and commands")
     default_model = plan.get("model")

@@ -56,7 +56,7 @@ Single project: `src/awd_builder/`, `tests/`, `docs/`, `scripts/` at repository 
 - [X] T009 [P] [US2] Add tests/test_help_snapshot.py comparing `build_parser()` help output (top level and each subcommand) with fixtures from T003
 - [X] T010 [P] [US2] Add tests/test_entrypoints.py verifying `awd_builder.cli:main(["--help"])` exit behavior and `python -m awd_builder --help` via `subprocess` with `sys.executable` (hermetic, no network)
 - [X] T011 [US2] Keep `awd_builder.cli:main` and `awd_builder.__version__` valid throughout (verify in src/awd_builder/cli/__init__.py once created in US1) and verify `scripts/install.py` still reads the version from src/awd_builder/__init__.py
-- [ ] T012 [US2] Build wheel (`python -m build`) and verify it contains `awd_builder/resources/{templates,skills,commands}` and installs in a fresh venv (quickstart scenario 5); run after T037
+- [X] T012 [US2] Build wheel (`python -m build`) and verify it contains `awd_builder/resources/{templates,skills,commands}` and installs in a fresh venv (quickstart scenario 5); run after T037
 
 ---
 
@@ -152,3 +152,11 @@ Single project: `src/awd_builder/`, `tests/`, `docs/`, `scripts/` at repository 
 - **MVP**: Phases 1-2 plus US1 `core` + `plan` + `sync` (T013-T021) already removes the largest oversized modules (`lib.py`, `sync.py`); shippable as a first PR.
 - **Incremental delivery**: one commit/PR step per package; run the full suite and golden tests after each; never leave the suite red.
 - **Risk control**: patch targets in tests must move with the code (research R1), otherwise tests may silently stop mocking.
+
+---
+
+## Phase 7: Convergence
+
+- [X] T043 Add Python 3.9-compatible type hints (and `from __future__ import annotations` where needed) to all new and modified public functions in `src/awd_builder/scaffold/interview.py`, `src/awd_builder/scaffold/scripts.py`, `src/awd_builder/sync/gates.py`, `src/awd_builder/evals/outcomes.py`, `src/awd_builder/core/trace.py`, `src/awd_builder/cli/commands/runs.py`, and `src/awd_builder/plan/validation.py` per Constitution I (partial)
+- [X] T044 Build wheel (`python -m build`) and verify the distribution contains all `awd_builder/resources/` assets (including `templates/presets/*.yaml` and `skills/workflow-trace/*.md`) and installs in a fresh venv per FR-007 (partial)
+- [X] T045 Add contributor environment setup (`venv`, `pip install -e ".[dev]"`, running `python -m unittest discover -s tests`) to `docs/architecture.md` so contributor onboarding remains documented per FR-010 (contradicts)
