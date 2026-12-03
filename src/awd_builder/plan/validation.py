@@ -143,7 +143,7 @@ def check_gates(gates: list[dict[str, Any]] | None, script_names: set[str]) -> N
             script = item.get("script")
             if not script or not isinstance(script, str):
                 raise WorkflowError(f"script gate '{name}' must specify 'script'")
-            if script_names and script not in script_names:
+            if script not in script_names:
                 raise WorkflowError(f"gate '{name}' references unknown script '{script}'")
         applies_to = item.get("applies_to")
         if not isinstance(applies_to, list) or not applies_to:

@@ -85,6 +85,54 @@ class OutcomeEvalsTests(unittest.TestCase):
                 results = execute_outcome_cases(target, cases)
             self.assertTrue(all(r["passed"] for r in results))
 
+    def test_script_case_rejects_path_traversal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = execute_outcome_cases(
+                tmp,
+                [{"id": "outside-script", "kind": "script", "script": "../outside"}],
+            )
+
+        self.assertFalse(results[0]["passed"])
+        self.assertIn("invalid script name or path", results[0]["reason"])
+
+    def test_script_case_rejects_symlink_outside_canonical_scripts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            script_root = target / ".awd-builder/canonical/scripts"
+            script_root.mkdir(parents=True)
+            with tempfile.TemporaryDirectory() as outside_tmp:
+                try:
+                    (script_root / "check-payment").symlink_to(
+                        outside_tmp, target_is_directory=True
+                    )
+                except (NotImplementedError, OSError) as error:
+                    self.skipTest(f"symlinks are unavailable: {error}")
+                results = execute_outcome_cases(
+                    target,
+                    [{"id": "outside-script", "kind": "script", "script": "check-payment"}],
+                )
+
+        self.assertFalse(results[0]["passed"])
+        self.assertIn("invalid script name or path", results[0]["reason"])
+
+    def test_script_gate_rejects_path_traversal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            gate_dir = target / ".awd-builder/canonical/gates"
+            gate_dir.mkdir(parents=True)
+            (gate_dir / "unsafe.yaml").write_text(
+                "name: unsafe\nkind: script\nscript: ../../outside\n",
+                encoding="utf-8",
+            )
+
+            results = execute_outcome_cases(
+                target,
+                [{"id": "unsafe-gate", "kind": "gate", "gate": "unsafe"}],
+            )
+
+        self.assertFalse(results[0]["passed"])
+        self.assertIn("invalid script name or path", results[0]["reason"])
+
     def test_execute_outcome_case_with_mocked_harness(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)

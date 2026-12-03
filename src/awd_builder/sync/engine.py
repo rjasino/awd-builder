@@ -79,6 +79,25 @@ def ensure_canonical_layout(target, *, dry_run=False, exclusions=()):
     return True
 
 
+def _validate_sync_destination(target, destination):
+    try:
+        relative = destination.relative_to(target)
+    except ValueError as error:
+        raise WorkflowError(f"sync target escapes project directory: {destination}") from error
+
+    current = target
+    for part in relative.parts:
+        if part in ("", ".", ".."):
+            raise WorkflowError(f"invalid sync target path: {destination}")
+        current /= part
+        if current.is_symlink():
+            raise WorkflowError(f"sync target path contains a symlink: {current}")
+        try:
+            current.resolve().relative_to(target)
+        except ValueError as error:
+            raise WorkflowError(f"sync target escapes project directory: {destination}") from error
+
+
 def sync_workflow(
     target, harnesses, *, force=False, reset=False, active_agents_harness=None, exclusions=()
 ):
@@ -95,8 +114,13 @@ def sync_workflow(
     except OSError as error:
         raise WorkflowError(f"could not read canonical workflow files in {target}: {error}") from error
     manifest_path = target / SYNC_MANIFEST
+    _validate_sync_destination(target, manifest_path)
+    for relative in outputs:
+        _validate_sync_destination(target, target / relative)
     previous = load_manifest(manifest_path)
     managed_outputs = manifest_outputs(target, previous) if reset else []
+    for _, destination in managed_outputs:
+        _validate_sync_destination(target, destination)
     conflicts = []
     for relative, data in outputs.items():
         destination = target / relative

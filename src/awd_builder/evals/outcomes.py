@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS
+from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS, NAME_PATTERN
 from ..core.errors import WorkflowError
 from ..core.fs import load_yaml
 from ..core.process import run_agent
@@ -59,8 +59,26 @@ def _matches_expected_fields(data, contains):
     return True, None
 
 
+def _resolve_script_dir(target, name):
+    if not isinstance(name, str) or not NAME_PATTERN.fullmatch(name):
+        return None
+
+    project_root = Path(target).resolve()
+    scripts_root = (project_root / CANONICAL_SCRIPTS).resolve()
+    script_dir = (scripts_root / name).resolve()
+    if (
+        not scripts_root.is_relative_to(project_root)
+        or not script_dir.is_relative_to(scripts_root)
+        or script_dir == scripts_root
+    ):
+        return None
+    return script_dir
+
+
 def _run_script_case(target, case):
-    script_dir = target / CANONICAL_SCRIPTS / str(case["script"])
+    script_dir = _resolve_script_dir(target, case["script"])
+    if script_dir is None:
+        return False, f"invalid script name or path '{case['script']}'"
     if not script_dir.is_dir():
         return False, f"script '{case['script']}' not found in {CANONICAL_SCRIPTS.as_posix()}"
     payload = case.get("input") or {}
@@ -90,7 +108,9 @@ def _run_gate_case(target, case, *, harness=None, timeout=120):
     want_blocked = expect.get("blocked", True)
 
     if gate.get("kind") == "script":
-        script_dir = target / CANONICAL_SCRIPTS / str(gate["script"])
+        script_dir = _resolve_script_dir(target, gate.get("script"))
+        if script_dir is None:
+            return False, f"invalid script name or path '{gate.get('script')}'"
         payload = case.get("input") or {}
         ok, data, error = run_script_with_schema(script_dir, payload)
         is_blocked = (not ok) or (

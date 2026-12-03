@@ -1,8 +1,10 @@
 """Tests for deterministic scripts and gates (validation, scaffolding, execution, and sync)."""
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from awd_builder.core.errors import WorkflowError
 from awd_builder.plan.validation import validate_plan
@@ -80,6 +82,20 @@ class ScriptsAndGatesTests(unittest.TestCase):
         with self.assertRaises(WorkflowError):
             validate_plan(plan)
 
+    def test_validate_plan_rejects_gate_script_when_scripts_are_omitted(self):
+        plan = _base_plan(
+            gates=[
+                {
+                    "name": "bad-gate",
+                    "kind": "script",
+                    "script": "missing-script",
+                    "applies_to": ["agent/fulfillment"],
+                }
+            ]
+        )
+        with self.assertRaisesRegex(WorkflowError, "unknown script"):
+            validate_plan(plan)
+
     def test_validate_plan_rejects_invalid_applies_to_route(self):
         plan = _base_plan(
             gates=[
@@ -128,6 +144,44 @@ class ScriptsAndGatesTests(unittest.TestCase):
             ok_bad, _, err_bad = run_script_with_schema(script_dir, {})
             self.assertFalse(ok_bad)
             self.assertIn("order_id", err_bad)
+
+    def test_run_script_rejects_entrypoint_outside_script_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            script_dir = target / "script"
+            script_dir.mkdir()
+            (script_dir / "spec.yaml").write_text(
+                "runtime: python\nentrypoint: ../outside.py\n",
+                encoding="utf-8",
+            )
+            (target / "outside.py").write_text("print('executed')\n", encoding="utf-8")
+
+            ok, data, error = run_script_with_schema(script_dir, {})
+
+            self.assertFalse(ok)
+            self.assertIsNone(data)
+            self.assertIn("inside its script directory", error)
+
+    def test_run_script_timeout_returns_controlled_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            script_dir = target / "script"
+            script_dir.mkdir()
+            (script_dir / "spec.yaml").write_text(
+                "runtime: python\nentrypoint: run.py\n",
+                encoding="utf-8",
+            )
+            (script_dir / "run.py").write_text("pass\n", encoding="utf-8")
+
+            with patch(
+                "awd_builder.scaffold.scripts.subprocess.run",
+                side_effect=subprocess.TimeoutExpired("python", 1),
+            ):
+                ok, data, error = run_script_with_schema(script_dir, {}, timeout=1)
+
+            self.assertFalse(ok)
+            self.assertIsNone(data)
+            self.assertEqual(error, "script timed out after 1 seconds")
 
     def test_sync_injects_gate_instructions_and_fallback_warnings(self):
         plan = _base_plan(

@@ -119,6 +119,31 @@ class SyncTests(unittest.TestCase):
             with self.assertRaisesRegex(WorkflowError, "locally modified"):
                 sync_workflow(target, ["claude-code"])
 
+    def test_sync_rejects_symlinked_output_and_parent_paths(self):
+        for symlink_parent in (False, True):
+            with self.subTest(symlink_parent=symlink_parent), tempfile.TemporaryDirectory() as temp:
+                target = Path(temp)
+                self.make_canonical_workflow(target)
+                with tempfile.TemporaryDirectory() as outside_tmp:
+                    outside = Path(outside_tmp)
+                    try:
+                        if symlink_parent:
+                            (target / ".claude").mkdir()
+                            (target / ".claude/agents").symlink_to(outside, target_is_directory=True)
+                            protected = outside / "planner.md"
+                        else:
+                            destination_dir = target / ".claude/agents"
+                            destination_dir.mkdir(parents=True)
+                            protected = outside / "planner.md"
+                            protected.write_text("protected", encoding="utf-8")
+                            (destination_dir / "planner.md").symlink_to(protected)
+                    except (NotImplementedError, OSError) as error:
+                        self.skipTest(f"symlinks are unavailable: {error}")
+                    with self.assertRaisesRegex(WorkflowError, "symlink"):
+                        sync_workflow(target, ["claude-code"], force=True)
+                    if protected.exists():
+                        self.assertEqual(protected.read_text(encoding="utf-8"), "protected")
+
     def test_reset_removes_only_manifest_outputs_then_syncs_current_harnesses(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)

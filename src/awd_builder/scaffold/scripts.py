@@ -160,6 +160,10 @@ def run_script_with_schema(
     spec = yaml.safe_load((script_dir / "spec.yaml").read_text(encoding="utf-8"))
     runtime = spec.get("runtime", "python")
     entry = script_dir / spec.get("entrypoint", script_entrypoint(runtime))
+    resolved_script_dir = script_dir.resolve()
+    resolved_entry = entry.resolve()
+    if resolved_entry == resolved_script_dir or not resolved_entry.is_relative_to(resolved_script_dir):
+        return False, None, "script entrypoint must remain inside its script directory"
 
     required_in = (spec.get("input_schema") or {}).get("required") or []
     missing_in = [key for key in required_in if key not in payload]
@@ -173,15 +177,18 @@ def run_script_with_schema(
     else:
         cmd = ["sh", str(entry)]
 
-    proc = subprocess.run(
-        cmd,
-        input=json.dumps(payload),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return False, None, f"script timed out after {timeout} seconds"
     if proc.returncode != 0:
         return False, None, (proc.stderr or proc.stdout).strip() or f"exit code {proc.returncode}"
 
