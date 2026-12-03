@@ -1,0 +1,27 @@
+usage: awd-builder scaffold interview [-h] [--name NAME] [--goal GOAL]
+                                      [--steps STEPS] [--rules RULES]
+                                      [--approvals APPROVALS]
+                                      [--generator GENERATOR]
+                                      [--harnesses HARNESSES] [--model MODEL]
+                                      [--force] [--dry-run]
+                                      [path]
+
+positional arguments:
+  path                  project folder (default: current folder)
+
+options:
+  -h, --help            show this help message and exit
+  --name NAME           kebab-case workflow name
+  --goal GOAL           plain-language workflow description and trigger
+  --steps STEPS         main workflow steps (inputs -> decisions -> outputs)
+  --rules RULES         fixed rules that must never vary
+  --approvals APPROVALS
+                        actions that require human approval
+  --generator GENERATOR
+                        generator CLI (claude-code, opencode, codex,
+                        antigravity)
+  --harnesses HARNESSES
+                        comma-separated target harnesses
+  --model MODEL         generator model
+  --force               overwrite an existing plan
+  --dry-run             print the generated prompt and change nothing

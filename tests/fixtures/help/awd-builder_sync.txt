@@ -1,0 +1,13 @@
+usage: awd-builder sync [-h] [--plan PLAN] [--force] [--dry-run] [--reset]
+                        [path]
+
+positional arguments:
+  path         project folder (default: current folder)
+
+options:
+  -h, --help   show this help message and exit
+  --plan PLAN  workflow plan file (use app-workflow-plan.yaml for app plans)
+  --force      overwrite unmanaged or locally modified target files
+  --dry-run    show planned sync outputs without changing files
+  --reset      remove manifest-tracked outputs, then regenerate from canonical
+               files

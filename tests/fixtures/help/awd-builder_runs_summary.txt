@@ -1,0 +1,8 @@
+usage: awd-builder runs summary [-h] [--json] [path]
+
+positional arguments:
+  path        project folder (default: current folder)
+
+options:
+  -h, --help  show this help message and exit
+  --json      output summary as JSON

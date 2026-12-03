@@ -1,0 +1,9 @@
+usage: awd-builder runs [-h] action ...
+
+positional arguments:
+  action
+    log       append a run event to .awd-builder/runs/trace.jsonl
+    summary   summarize recorded run trace events
+
+options:
+  -h, --help  show this help message and exit

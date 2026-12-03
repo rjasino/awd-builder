@@ -1,0 +1,13 @@
+usage: awd-builder scaffold init [-h]
+                                 [--template {general,operations,research,software}]
+                                 [--force]
+                                 [path]
+
+positional arguments:
+  path                  project folder (default: current folder)
+
+options:
+  -h, --help            show this help message and exit
+  --template {general,operations,research,software}
+                        starter template preset (default: general)
+  --force               overwrite an existing plan

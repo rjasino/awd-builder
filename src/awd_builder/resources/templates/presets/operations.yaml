@@ -1,0 +1,43 @@
+# Operations workflow plan preset (`awd-builder scaffold init --template operations`).
+
+name: ops-workflow
+generator: claude-code
+
+harnesses:
+  - claude-code
+
+model: sonnet
+
+sync:
+  exclude: []
+
+evals:
+  exclude: []
+
+folders:
+  - docs
+  - inbox
+  - processed
+
+agents:
+  - name: intake-coordinator
+    description: Reviews incoming orders or service requests, verifies eligibility rules, and routes exceptions for approval. Use when a new operational item arrives.
+    instructions: |
+      Inspect the incoming item and any policy docs in docs/.
+      Use the policy-check skill to verify all mandatory rules are satisfied.
+      Never finalize an exception or high-stakes action without explicit human approval.
+
+skills:
+  - name: policy-check
+    description: Checks operational requests against required fields, payment/eligibility status, and escalation thresholds. Use before approving or fulfilling an item.
+    instructions: |
+      Verify every required field and business rule in the request.
+      Flag any unmet condition as BLOCKED with the exact rule that failed.
+      If all checks pass, mark as READY FOR APPROVAL or PROCEED as policy specifies.
+
+commands:
+  - name: intake
+    description: Run intake and policy verification on a request or batch item.
+    instructions: |
+      Evaluate $ARGUMENTS using the policy-check skill.
+      Output: status (READY / BLOCKED / ESCALATE), verified fields, and any required approvals.

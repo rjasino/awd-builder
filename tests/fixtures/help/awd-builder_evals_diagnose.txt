@@ -1,0 +1,17 @@
+usage: awd-builder evals diagnose [-h] [--plan PLAN] [--evals EVALS]
+                                  [--results RESULTS] [--summary SUMMARY]
+                                  [--timeout TIMEOUT]
+                                  [path]
+
+positional arguments:
+  path               project folder (default: current folder)
+
+options:
+  -h, --help         show this help message and exit
+  --plan PLAN        plan file, relative to the project folder (default:
+                     workflow-plan.yaml)
+  --evals EVALS      eval file, relative to the project folder (default:
+                     evals/routing.yaml)
+  --results RESULTS  results JSON path (default: evals/results.json)
+  --summary SUMMARY  summary Markdown path (default: evals/results.md)
+  --timeout TIMEOUT  seconds allowed for analysis (default: 300)

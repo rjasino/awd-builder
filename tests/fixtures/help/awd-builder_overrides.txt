@@ -1,0 +1,11 @@
+usage: awd-builder overrides [-h]
+                             --harness {opencode,claude-code,codex,github-copilot,pi,cursor,antigravity}
+                             --agent AGENT
+
+options:
+  -h, --help            show this help message and exit
+  --harness {opencode,claude-code,codex,github-copilot,pi,cursor,antigravity}
+                        target harness (use 'antigravity' or 'agy' for Google
+                        Antigravity)
+  --agent AGENT         canonical agent name (from .awd-
+                        builder/canonical/agents)

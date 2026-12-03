@@ -1,0 +1,14 @@
+usage: awd-builder evals init [-h] [--plan PLAN] [--force] [--timeout TIMEOUT]
+                              [--dry-run]
+                              [path]
+
+positional arguments:
+  path               project folder (default: current folder)
+
+options:
+  -h, --help         show this help message and exit
+  --plan PLAN        plan file, relative to the project folder (default:
+                     workflow-plan.yaml)
+  --force            overwrite an existing eval file
+  --timeout TIMEOUT  seconds allowed for generation (default: 300)
+  --dry-run          print the generation prompt without calling the agent

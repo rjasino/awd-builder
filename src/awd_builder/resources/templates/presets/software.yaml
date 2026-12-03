@@ -1,0 +1,42 @@
+# Software engineering workflow plan preset (`awd-builder scaffold init --template software`).
+
+name: my-workflow
+generator: claude-code
+
+harnesses:
+  - claude-code
+
+model: sonnet
+
+sync:
+  exclude: []
+
+evals:
+  exclude: []
+
+folders:
+  - docs
+  - scripts
+
+agents:
+  - name: planner
+    description: Breaks a feature request into ordered implementation tasks. Use when the user asks for a plan or a task breakdown before coding.
+    instructions: |
+      Read the request and any relevant docs in docs/.
+      Produce a numbered task list. Each task has a short title and acceptance criteria.
+      Do not edit code.
+
+skills:
+  - name: code-review
+    description: Reviews code changes for bugs, regressions, and missing tests. Use when the user asks to review a diff, a file, or a pull request.
+    instructions: |
+      Read the changed files and the surrounding code.
+      List findings by severity with file and line references.
+      Note any missing tests. Suggest fixes but do not apply them.
+
+commands:
+  - name: review
+    description: Review the given files or paths for bugs and missing tests.
+    instructions: |
+      Review $ARGUMENTS for bugs and missing tests.
+      Use the code-review skill's checklist.

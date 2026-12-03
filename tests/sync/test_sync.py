@@ -1,0 +1,597 @@
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from awd_builder.lib import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS, WorkflowError  # noqa: E402
+from awd_builder.sync import run as sync_run, sync_workflow  # noqa: E402
+
+
+class SyncTests(unittest.TestCase):
+    def make_canonical_workflow(self, target):
+        agent = target / CANONICAL_AGENTS / "planner.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text(
+            "---\nname: planner\ndescription: Plans features\nmodel: opencode/test-model\n---\n\nPlan work carefully.\n",
+            encoding="utf-8",
+        )
+        command = target / CANONICAL_COMMANDS / "review.md"
+        command.parent.mkdir(parents=True)
+        command.write_text(
+            "---\nname: review\ndescription: Review changes\n---\n\nReview $ARGUMENTS.\n",
+            encoding="utf-8",
+        )
+        skill = target / CANONICAL_SKILLS / "workflow-memory" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(
+            "---\nname: workflow-memory\ndescription: Manage private memory\n---\n\nRemember with consent.\n",
+            encoding="utf-8",
+        )
+
+    def test_sync_creates_native_files_and_best_effort_fallbacks_for_all_harnesses(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            harnesses = ("opencode", "claude-code", "codex", "github-copilot", "pi", "cursor")
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, harnesses, active_agents_harness="pi")
+
+            expected = (
+                ".opencode/agents/planner.md",
+                ".claude/agents/planner.md",
+                ".codex/agents/planner.toml",
+                ".github/agents/planner.agent.md",
+                ".cursor/agents/planner.md",
+                ".agents/skills/awd-agent-planner/SKILL.md",
+                ".claude/skills/workflow-memory/SKILL.md",
+                ".cursor/skills/workflow-memory/SKILL.md",
+                ".github/prompts/review.prompt.md",
+                ".pi/prompts/review.md",
+            )
+            for relative in expected:
+                with self.subTest(path=relative):
+                    self.assertTrue((target / relative).is_file())
+
+            codex_agent = (target / ".codex/agents/planner.toml").read_text(encoding="utf-8")
+            self.assertIn('name = "planner"', codex_agent)
+            self.assertIn('developer_instructions = "Plan work carefully.\\n"', codex_agent)
+            self.assertIn("Review $ARGUMENTS.", (target / ".github/prompts/review.prompt.md").read_text(encoding="utf-8"))
+
+    def test_antigravity_uses_canonical_agents_and_skills_and_exports_commands_as_skills(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            canonical_agent = target / CANONICAL_AGENTS / "planner.md"
+            canonical_agent.write_text(
+                "---\nname: planner\ndescription: Plans features\nmodel: pro\n---\n\nPlan work carefully.\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()) as output:
+                sync_workflow(target, ["antigravity"])
+
+            command_skill = target / ".agents/skills/awd-command-review/SKILL.md"
+            self.assertTrue(command_skill.is_file())
+            self.assertIn('name: "awd-command-review"', command_skill.read_text(encoding="utf-8"))
+            self.assertIn("Review $ARGUMENTS.", command_skill.read_text(encoding="utf-8"))
+            self.assertFalse((target / ".agents/skills/awd-agent-planner").exists())
+            self.assertFalse((target / ".antigravity/agents").exists())
+            self.assertTrue((target / ".agents/agents/planner.md").is_file())
+            self.assertTrue((target / ".agents/skills/workflow-memory/SKILL.md").is_file())
+            self.assertIn("does not document command-style placeholder expansion", output.getvalue())
+
+            manifest = json.loads(
+                (target / ".awd-builder/sync-manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                set(manifest["files"]),
+                {
+                    ".agents/agents/planner.md",
+                    ".agents/skills/workflow-memory/SKILL.md",
+                    ".agents/skills/awd-command-review/SKILL.md",
+                },
+            )
+
+    def test_sync_is_repeatable_and_refuses_to_overwrite_unmanaged_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            destination = target / ".claude/agents/planner.md"
+            destination.parent.mkdir(parents=True)
+            destination.write_text("user-owned", encoding="utf-8")
+
+            with self.assertRaisesRegex(WorkflowError, "unmanaged"):
+                sync_workflow(target, ["claude-code"])
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["claude-code"], force=True)
+                expected = destination.read_bytes()
+                sync_workflow(target, ["claude-code"])
+            self.assertEqual(destination.read_bytes(), expected)
+
+            destination.write_text("local edit", encoding="utf-8")
+            with self.assertRaisesRegex(WorkflowError, "locally modified"):
+                sync_workflow(target, ["claude-code"])
+
+    def test_sync_rejects_symlinked_output_and_parent_paths(self):
+        for symlink_parent in (False, True):
+            with self.subTest(symlink_parent=symlink_parent), tempfile.TemporaryDirectory() as temp:
+                target = Path(temp)
+                self.make_canonical_workflow(target)
+                with tempfile.TemporaryDirectory() as outside_tmp:
+                    outside = Path(outside_tmp)
+                    try:
+                        if symlink_parent:
+                            (target / ".claude").mkdir()
+                            (target / ".claude/agents").symlink_to(outside, target_is_directory=True)
+                            protected = outside / "planner.md"
+                        else:
+                            destination_dir = target / ".claude/agents"
+                            destination_dir.mkdir(parents=True)
+                            protected = outside / "planner.md"
+                            protected.write_text("protected", encoding="utf-8")
+                            (destination_dir / "planner.md").symlink_to(protected)
+                    except (NotImplementedError, OSError) as error:
+                        self.skipTest(f"symlinks are unavailable: {error}")
+                    with self.assertRaisesRegex(WorkflowError, "symlink"):
+                        sync_workflow(target, ["claude-code"], force=True)
+                    if protected.exists():
+                        self.assertEqual(protected.read_text(encoding="utf-8"), "protected")
+
+    def test_reset_removes_only_manifest_outputs_then_syncs_current_harnesses(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["claude-code", "cursor"])
+
+            edited_output = target / ".claude/agents/planner.md"
+            edited_output.write_text("edited by harness", encoding="utf-8")
+            unrelated = target / ".claude/settings.json"
+            unrelated.write_text('{"theme":"dark"}\n', encoding="utf-8")
+            override = target / ".awd-builder/overrides/claude-code/agents/planner.yaml"
+            override.parent.mkdir(parents=True)
+            override.write_text("model: sonnet\n", encoding="utf-8")
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["opencode"], reset=True)
+
+            self.assertFalse((target / ".claude/agents/planner.md").exists())
+            self.assertFalse((target / ".cursor/agents/planner.md").exists())
+            self.assertTrue((target / ".opencode/agents/planner.md").is_file())
+            self.assertTrue((target / ".opencode/commands/review.md").is_file())
+            self.assertTrue(unrelated.is_file())
+            self.assertTrue(override.is_file())
+            self.assertTrue((target / CANONICAL_AGENTS / "planner.md").is_file())
+
+            manifest = json.loads((target / ".awd-builder/sync-manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(manifest["files"])
+            self.assertFalse(any(path.startswith((".claude/", ".cursor/")) for path in manifest["files"]))
+
+    def test_reset_dry_run_lists_manifest_outputs_without_removing_them(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["claude-code"])
+
+            managed = target / ".claude/agents/planner.md"
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\ngenerator: claude-code\nharnesses: [claude-code]\n",
+                encoding="utf-8",
+            )
+            args = type(
+                "Args",
+                (),
+                {
+                    "path": str(target),
+                    "plan": "workflow-plan.yaml",
+                    "force": False,
+                    "dry_run": True,
+                    "reset": True,
+                },
+            )()
+            output = StringIO()
+
+            with redirect_stdout(output):
+                self.assertEqual(sync_run(args), 0)
+
+            self.assertIn(".claude/agents/planner.md", output.getvalue())
+            self.assertTrue(managed.is_file())
+
+    def test_reset_checks_unmanaged_conflicts_before_removing_managed_outputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["claude-code"])
+
+            managed = target / ".claude/agents/planner.md"
+            unmanaged = target / ".opencode/agents/planner.md"
+            unmanaged.parent.mkdir(parents=True)
+            unmanaged.write_text("user-owned", encoding="utf-8")
+
+            with self.assertRaisesRegex(WorkflowError, "unmanaged"):
+                sync_workflow(target, ["opencode"], reset=True)
+
+            self.assertTrue(managed.is_file())
+            self.assertEqual(unmanaged.read_text(encoding="utf-8"), "user-owned")
+
+    def test_reset_rejects_manifest_path_traversal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            manifest = target / ".awd-builder/sync-manifest.json"
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text('{"version":1,"files":{"../outside":"hash"}}\n', encoding="utf-8")
+
+            with self.assertRaisesRegex(WorkflowError, "invalid sync manifest output path"):
+                sync_workflow(target, ["claude-code"], reset=True)
+
+    def test_agent_overrides_add_harness_metadata_without_owning_instructions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            override = target / ".awd-builder/overrides/opencode/agents/planner.yaml"
+            override.parent.mkdir(parents=True)
+            override.write_text(
+                "mode: primary\n"
+                "permissions:\n"
+                "  - action: edit\n"
+                '    resource: "*"\n'
+                "    effect: deny\n"
+                "steps: 8\n"
+                "hidden: true\n"
+                'color: "#ff6b6b"\n',
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["opencode"])
+
+            destination = target / ".opencode/agents/planner.md"
+            first_output = destination.read_text(encoding="utf-8")
+            self.assertIn('model: "opencode/test-model"', first_output)
+            self.assertIn('mode: "primary"', first_output)
+            self.assertIn(
+                'permissions: [{"action": "edit", "resource": "*", "effect": "deny"}]',
+                first_output,
+            )
+            self.assertIn("steps: 8", first_output)
+            self.assertIn("hidden: true", first_output)
+            self.assertIn('color: "#ff6b6b"', first_output)
+            self.assertIn("Plan work carefully.", first_output)
+
+            canonical = target / CANONICAL_AGENTS / "planner.md"
+            canonical.write_text(
+                canonical.read_text(encoding="utf-8").replace(
+                    "Plan work carefully.", "Plan work carefully and verify."
+                ),
+                encoding="utf-8",
+            )
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["opencode"])
+
+            updated_output = destination.read_text(encoding="utf-8")
+            self.assertIn('mode: "primary"', updated_output)
+            self.assertIn("Plan work carefully and verify.", updated_output)
+
+    def test_opencode_overrides_reject_v1_fields_and_model(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            override = target / ".awd-builder/overrides/opencode/agents/planner.yaml"
+            override.parent.mkdir(parents=True)
+
+            for content, message in (
+                ("temperature: 0.2\n", "deprecated OpenCode V1 fields"),
+                ("tools:\n  write: true\n", "deprecated OpenCode V1 fields"),
+                ("model: opencode/custom-model\n", "workflow-plan.yaml"),
+                ("system: replace instructions\n", "unsupported OpenCode V2 fields"),
+                ("unknown: value\n", "unsupported OpenCode V2 fields"),
+            ):
+                with self.subTest(content=content):
+                    override.write_text(content, encoding="utf-8")
+                    with self.assertRaisesRegex(WorkflowError, message):
+                        sync_workflow(target, ["opencode"])
+
+    def test_opencode_agent_model_must_use_provider_model_format(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            canonical = target / CANONICAL_AGENTS / "planner.md"
+            canonical.write_text(
+                canonical.read_text(encoding="utf-8").replace(
+                    "opencode/test-model", "sonnet"
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(WorkflowError, "provider/model"):
+                sync_workflow(target, ["opencode"])
+
+    def test_codex_overrides_are_toml_fields_but_cannot_replace_instructions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            override = target / ".awd-builder/overrides/codex/agents/planner.yaml"
+            override.parent.mkdir(parents=True)
+            override.write_text(
+                'sandbox_mode: workspace-write\napproval_policy: "never"\nfeatures: [one, two]\n',
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["codex"])
+            output = (target / ".codex/agents/planner.toml").read_text(encoding="utf-8")
+            self.assertIn('sandbox_mode = "workspace-write"', output)
+            self.assertIn('approval_policy = "never"', output)
+            self.assertIn('features = ["one", "two"]', output)
+            self.assertIn('developer_instructions = "Plan work carefully.\\n"', output)
+
+            override.write_text("developer_instructions: Replace canonical instructions\n", encoding="utf-8")
+            with self.assertRaisesRegex(WorkflowError, "developer_instructions"):
+                sync_workflow(target, ["codex"])
+
+    def test_antigravity_overrides_apply_to_synced_agents_and_validate_fields(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            override = target / ".awd-builder/overrides/antigravity/agents/planner.yaml"
+            override.parent.mkdir(parents=True)
+            override.write_text(
+                "mainAgent: true\n"
+                "subagent: true\n"
+                "model: flash\n"
+                "commandExecutionPolicy: sandbox\n"
+                "tools:\n"
+                "  - view_file\n"
+                "  - grep_search\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["antigravity"])
+
+            synced = (target / ".agents/agents/planner.md").read_text(encoding="utf-8")
+            self.assertIn("mainAgent: true", synced)
+            self.assertIn("subagent: true", synced)
+            self.assertIn('model: "flash"', synced)
+            self.assertIn('commandExecutionPolicy: "sandbox"', synced)
+            self.assertIn('tools: ["view_file", "grep_search"]', synced)
+            self.assertIn("Plan work carefully.", synced)
+
+            canonical = (target / CANONICAL_AGENTS / "planner.md").read_text(encoding="utf-8")
+            self.assertNotIn("commandExecutionPolicy", canonical)
+
+            for bad_content, message in (
+                ("unknown_field: true\n", "unsupported Antigravity fields"),
+                ("model: invalid-tier\n", "inherit, flash, pro"),
+                ("commandExecutionPolicy: yolo\n", "commandExecutionPolicy"),
+                ("subagent: \"yes\"\n", "boolean"),
+                ("tools: view_file\n", "list of strings"),
+            ):
+                with self.subTest(bad_content=bad_content):
+                    override.write_text(bad_content, encoding="utf-8")
+                    with self.assertRaisesRegex(WorkflowError, message):
+                        sync_workflow(target, ["antigravity"])
+
+    def test_switch_command_updates_state_and_replaces_agents_dir_outputs(self):
+        from awd_builder.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            (target / CANONICAL_AGENTS / "planner.md").write_text(
+                "---\nname: planner\ndescription: Plans features\n---\n\nPlan work carefully.\n",
+                encoding="utf-8",
+            )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\ngenerator: codex\nharnesses: [antigravity, pi]\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["switch", "antigravity", str(target)]), 0)
+
+            self.assertTrue((target / ".agents/agents/planner.md").is_file())
+            self.assertTrue((target / ".agents/skills/awd-command-review/SKILL.md").is_file())
+            self.assertFalse((target / ".agents/skills/awd-agent-planner/SKILL.md").exists())
+            state = json.loads((target / ".awd-builder/state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["active_harness"], "antigravity")
+            self.assertIn("/.awd-builder/state.json", (target / ".gitignore").read_text(encoding="utf-8"))
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["switch", "pi", str(target)]), 0)
+
+            self.assertFalse((target / ".agents/agents/planner.md").exists())
+            self.assertFalse((target / ".agents/skills/awd-command-review/SKILL.md").exists())
+            self.assertTrue((target / ".agents/skills/awd-agent-planner/SKILL.md").is_file())
+            self.assertTrue((target / ".pi/prompts/review.md").is_file())
+            state = json.loads((target / ".awd-builder/state.json").read_text(encoding="utf-8"))
+            self.assertEqual(state["active_harness"], "pi")
+
+    def test_legacy_agents_project_migrates_to_canonical_and_syncs_cleanly(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            (target / ".agents/agents").mkdir(parents=True)
+            (target / ".agents/agents/planner.md").write_text(
+                "---\nname: planner\ndescription: Plans features\n---\n\nPlan work carefully.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/skills/custom-skill").mkdir(parents=True)
+            (target / ".agents/skills/custom-skill/SKILL.md").write_text(
+                "---\nname: custom-skill\ndescription: Custom\n---\n\nDo custom.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/skills/awd-command-old").mkdir(parents=True)
+            (target / ".agents/skills/awd-command-old/SKILL.md").write_text("old", encoding="utf-8")
+            (target / ".agents/skills/spec-kit").mkdir(parents=True)
+            (target / ".agents/skills/spec-kit/SKILL.md").write_text("speckit", encoding="utf-8")
+            (target / ".agents/skills/speckit-clarify").mkdir(parents=True)
+            (target / ".agents/skills/speckit-clarify/SKILL.md").write_text("clarify", encoding="utf-8")
+            (target / ".agents/skills/eval-creator").mkdir(parents=True)
+            (target / ".agents/skills/eval-creator/SKILL.md").write_text("eval", encoding="utf-8")
+
+            exclusions = ("skill/spec-kit", "skill/speckit-*", "skill/eval-creator")
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["antigravity"], exclusions=exclusions)
+
+            self.assertTrue((target / ".awd-builder/canonical/agents/planner.md").is_file())
+            self.assertTrue((target / ".awd-builder/canonical/skills/custom-skill/SKILL.md").is_file())
+            self.assertFalse((target / ".awd-builder/canonical/skills/awd-command-old").exists())
+            self.assertFalse((target / ".awd-builder/canonical/skills/spec-kit").exists())
+            self.assertFalse((target / ".awd-builder/canonical/skills/speckit-clarify").exists())
+            self.assertFalse((target / ".awd-builder/canonical/skills/eval-creator").exists())
+            self.assertTrue((target / ".agents/agents/planner.md").is_file())
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["antigravity"], reset=True, exclusions=exclusions)
+            self.assertTrue((target / ".agents/skills/spec-kit/SKILL.md").is_file())
+            self.assertTrue((target / ".agents/skills/speckit-clarify/SKILL.md").is_file())
+            self.assertTrue((target / ".agents/skills/eval-creator/SKILL.md").is_file())
+
+    def test_legacy_agents_migration_uses_denylist_not_hardcoded_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            (target / ".agents/agents").mkdir(parents=True)
+            (target / ".agents/agents/draft-agent.md").write_text(
+                "---\nname: draft-agent\ndescription: Draft\n---\n\nDraft.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/commands").mkdir(parents=True)
+            (target / ".agents/commands/internal.md").write_text(
+                "---\nname: internal\ndescription: Internal\n---\n\nInternal.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/skills/skill-creator").mkdir(parents=True)
+            (target / ".agents/skills/skill-creator/SKILL.md").write_text(
+                "---\nname: skill-creator\ndescription: Creator\n---\n\nCreate.\n",
+                encoding="utf-8",
+            )
+            (target / ".agents/skills/frontend-design").mkdir(parents=True)
+            (target / ".agents/skills/frontend-design/SKILL.md").write_text(
+                "---\nname: frontend-design\ndescription: Design\n---\n\nDesign.\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                sync_workflow(
+                    target,
+                    ["claude-code"],
+                    exclusions=("agent/draft-*", "command/internal", "skill/frontend-design"),
+                )
+
+            # Previously hardcoded skill-creator is migrated when not in sync.exclude.
+            self.assertTrue((target / ".awd-builder/canonical/skills/skill-creator/SKILL.md").is_file())
+            self.assertTrue((target / ".claude/skills/skill-creator/SKILL.md").is_file())
+            # Components matching sync.exclude are neither migrated nor synced.
+            self.assertFalse((target / ".awd-builder/canonical/agents/draft-agent.md").exists())
+            self.assertFalse((target / ".awd-builder/canonical/commands/internal.md").exists())
+            self.assertFalse((target / ".awd-builder/canonical/skills/frontend-design").exists())
+            self.assertFalse((target / ".claude/skills/frontend-design").exists())
+
+    def test_sync_exclude_omits_matching_agents_skills_and_commands(self):
+        from awd_builder.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            (target / CANONICAL_AGENTS / "draft-agent.md").write_text(
+                "---\nname: draft-agent\ndescription: Draft\n---\n\nDraft body.\n",
+                encoding="utf-8",
+            )
+            (target / CANONICAL_SKILLS / "speckit-clarify" / "scripts").mkdir(parents=True)
+            (target / CANONICAL_SKILLS / "speckit-clarify" / "SKILL.md").write_text(
+                "---\nname: speckit-clarify\ndescription: Clarify\n---\n\nClarify body.\n",
+                encoding="utf-8",
+            )
+            (target / CANONICAL_SKILLS / "speckit-clarify" / "scripts" / "helper.py").write_text(
+                "print('helper')\n",
+                encoding="utf-8",
+            )
+            (target / CANONICAL_COMMANDS / "internal.md").write_text(
+                "---\nname: internal\ndescription: Internal command\n---\n\nInternal body.\n",
+                encoding="utf-8",
+            )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code, codex]\n"
+                "sync:\n"
+                "  exclude:\n"
+                "    - agent/draft-*\n"
+                "    - skill/speckit-*\n"
+                "    - command/internal\n",
+                encoding="utf-8",
+            )
+
+            dry_out = StringIO()
+            with redirect_stdout(dry_out):
+                self.assertEqual(cli_main(["sync", str(target), "--dry-run"]), 0)
+            self.assertNotIn("awd-command-internal", dry_out.getvalue())
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+
+            self.assertTrue((target / ".claude/agents/planner.md").is_file())
+            self.assertTrue((target / ".claude/skills/workflow-memory/SKILL.md").is_file())
+            self.assertTrue((target / ".claude/commands/review.md").is_file())
+            self.assertFalse((target / ".claude/agents/draft-agent.md").exists())
+            self.assertFalse((target / ".codex/agents/draft-agent.toml").exists())
+            self.assertFalse((target / ".claude/skills/speckit-clarify").exists())
+            self.assertFalse((target / ".agents/skills/speckit-clarify").exists())
+            self.assertFalse((target / ".claude/commands/internal.md").exists())
+            self.assertFalse((target / ".agents/skills/awd-command-internal").exists())
+
+            # Adding an existing synced component to sync.exclude + --reset removes its synced copy.
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code, codex]\n"
+                "sync:\n"
+                "  exclude:\n"
+                "    - agent/draft-*\n"
+                "    - skill/speckit-*\n"
+                "    - command/internal\n"
+                "    - skill/workflow-memory\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["sync", str(target), "--reset"]), 0)
+            self.assertFalse((target / ".claude/skills/workflow-memory/SKILL.md").exists())
+            self.assertFalse((target / ".agents/skills/workflow-memory/SKILL.md").exists())
+
+    def test_switch_respects_sync_exclude(self):
+        from awd_builder.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: codex\n"
+                "harnesses: [antigravity, pi]\n"
+                "sync:\n"
+                "  exclude:\n"
+                "    - command/review\n",
+                encoding="utf-8",
+            )
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["switch", "antigravity", str(target)]), 0)
+            self.assertFalse((target / ".agents/skills/awd-command-review").exists())
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["switch", "pi", str(target)]), 0)
+            self.assertFalse((target / ".pi/prompts/review.md").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

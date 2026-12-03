@@ -1,0 +1,148 @@
+"""Core workflow scaffolding logic."""
+
+from ..core.constants import (
+    CANONICAL_AGENTS,
+    CANONICAL_COMMANDS,
+    CANONICAL_SKILLS,
+    DEFAULT_EXTERNAL_SKILLS,
+    EVAL_CREATOR_DIR,
+    MEMORY_DIR,
+    MEMORY_SKILL_NAME,
+    TOOLS,
+    TRACE_SKILL_DIR,
+    TRACE_SKILL_NAME,
+)
+from ..core.errors import WorkflowError
+from ..core.harnesses import resolve_active_agents_harness
+from ..core.process import find_executable, run_agent, run_checked
+from ..plan.exclusions import (
+    components,
+    is_route_excluded,
+    workflow_external_skills,
+    workflow_generator,
+    workflow_harnesses,
+    workflow_sync_exclusions,
+)
+from ..sync.engine import sync_workflow
+from .memory import copy_missing_files, install_memory_files
+from .prompts import build_prompt, print_step
+from .scripts import scaffold_scripts_and_gates
+
+EXTERNAL_SKILLS = DEFAULT_EXTERNAL_SKILLS
+AGENT_TIMEOUT = 900
+
+
+def scaffold(plan, target, dry_run):
+    """Scaffold canonical workflow directories, skills, components, and sync harnesses."""
+    generator = workflow_generator(plan)
+    tool = TOOLS[generator]
+    harnesses = workflow_harnesses(plan)
+
+    reserved = {
+        ("skill", MEMORY_SKILL_NAME): "the built-in workflow memory skill",
+        ("command", "memory"): "the built-in workflow memory command",
+    }
+    for kind, item in components(plan):
+        if (kind, item["name"]) in reserved:
+            raise WorkflowError(f"{kind} name '{item['name']}' is reserved for {reserved[(kind, item['name'])]}")
+
+    print_step("Folders")
+
+    folders = [
+        *(plan.get("folders") or []),
+        CANONICAL_AGENTS.as_posix(),
+        CANONICAL_COMMANDS.as_posix(),
+        CANONICAL_SKILLS.as_posix(),
+        tool["agents_dir"],
+        tool["commands_dir"],
+        tool["skills_dir"],
+        MEMORY_DIR,
+    ]
+    for folder in dict.fromkeys(folders):
+        if dry_run:
+            print(f"  would create {folder}")
+        else:
+            (target / folder).mkdir(parents=True, exist_ok=True)
+            print(f"  ok {folder}")
+
+    sync_exclusions = workflow_sync_exclusions(plan)
+    external_skills = [
+        (repo, skill)
+        for repo, skill in workflow_external_skills(plan)
+        if not is_route_excluded(f"skill/{skill}", sync_exclusions)
+    ]
+    if external_skills:
+        print_step(f"External skills ({', '.join(skill for _, skill in external_skills)})")
+        npx = "npx" if dry_run else None
+        for repo, skill in external_skills:
+            skill_dst = target / tool["skills_dir"] / skill
+            if skill_dst.exists():
+                print(f"  {'would keep' if dry_run else 'kept'} existing {skill}")
+                continue
+            if npx is None:
+                npx = find_executable("npx")
+            args = [npx, "--yes", "skills", "add", repo, "--skill", skill, "-a", tool["skills_agent"], "--copy", "-y"]
+            if dry_run:
+                print(f"  would run: {' '.join(args)}")
+            else:
+                run_checked(args, target)
+                print(f"  ok {skill}")
+
+    print_step("Local skill: eval-creator")
+    eval_dst = target / tool["skills_dir"] / "eval-creator"
+    if dry_run:
+        print(f"  would copy missing files from {EVAL_CREATOR_DIR} to {eval_dst} (existing files kept)")
+    else:
+        if copy_missing_files(EVAL_CREATOR_DIR, eval_dst):
+            print(f"  installed missing files in {eval_dst.relative_to(target)}")
+        else:
+            print(f"  kept existing {eval_dst.relative_to(target)}")
+
+    install_memory_files(target, tool, dry_run)
+    if not dry_run:
+        copy_missing_files(TRACE_SKILL_DIR, target / CANONICAL_SKILLS / TRACE_SKILL_NAME)
+    scaffold_scripts_and_gates(plan, target, dry_run)
+
+    print_step("Agents, skills and commands")
+    default_model = plan.get("model")
+    failures = []
+    for kind, item in components(plan):
+        name = str(item["name"])
+        agent_model = item.get("model") if kind == "agent" else None
+        prompt, rel_path = build_prompt(kind, item, generator, agent_model)
+        component_path = target / rel_path
+        if component_path.exists():
+            action = "would keep" if dry_run else "kept"
+            print(f"  [{kind}] {name} -> {rel_path} ({action} existing file)")
+            continue
+        if dry_run:
+            print(f"  [{kind}] {name} -> {rel_path}")
+            print("  ---- prompt ----")
+            print("\n".join(f"  {line}" for line in prompt.splitlines()))
+            print("  ----------------")
+            continue
+
+        print(f"  [{kind}] {name} -> {rel_path} ...", flush=True)
+        code, stdout, stderr = run_agent(
+            generator, prompt, target, write=True, timeout=AGENT_TIMEOUT, model=default_model
+        )
+        if code == 0 and (target / rel_path).is_file():
+            print("    ok")
+        else:
+            output = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
+            reason = output[-300:] or f"exit code {code}, file not written"
+            print(f"    FAILED: {reason}")
+            failures.append(f"{kind}/{name}")
+
+    if failures:
+        raise WorkflowError(f"these components failed: {', '.join(failures)}")
+    if dry_run:
+        print(f"\n== Sync targets: {', '.join(harnesses)}")
+        print("  would sync canonical files from .awd-builder/canonical to each harness")
+    else:
+        print_step("Sync harnesses")
+        exclusions = workflow_sync_exclusions(plan)
+        sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, plan)}
+        if exclusions:
+            sync_kwargs["exclusions"] = exclusions
+        sync_workflow(target, harnesses, **sync_kwargs)

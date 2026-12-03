@@ -1,0 +1,102 @@
+"""Load canonical gates/scripts and project gate enforcement into synced outputs."""
+
+from __future__ import annotations
+
+from fnmatch import fnmatchcase
+from pathlib import Path
+from typing import Any, Iterable
+
+import yaml
+
+from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS
+
+PROMPT_ONLY_GATE_HARNESSES = {"codex", "pi", "github-copilot", "cursor"}
+
+
+def load_canonical_scripts(target: Path) -> dict[str, dict[str, Any]]:
+    """Return {script_name: spec_dict} from .awd-builder/canonical/scripts/."""
+    scripts_dir = target / CANONICAL_SCRIPTS
+    if not scripts_dir.is_dir():
+        return {}
+    specs = {}
+    for spec_file in sorted(scripts_dir.glob("*/spec.yaml")):
+        data = yaml.safe_load(spec_file.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("name"):
+            specs[str(data["name"])] = data
+    return specs
+
+
+def load_canonical_gates(target: Path) -> list[dict[str, Any]]:
+    """Return sorted gate dicts from .awd-builder/canonical/gates/."""
+    gates_dir = target / CANONICAL_GATES
+    if not gates_dir.is_dir():
+        return []
+    gates = []
+    for gate_file in sorted(gates_dir.glob("*.yaml")):
+        data = yaml.safe_load(gate_file.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("name"):
+            gates.append(data)
+    return gates
+
+
+def matching_gates(gates: Iterable[dict[str, Any]], route: str) -> list[dict[str, Any]]:
+    """Return gates whose applies_to patterns match the canonical route."""
+    matched = []
+    for gate in gates:
+        patterns = gate.get("applies_to") or []
+        if any(fnmatchcase(route, pattern) for pattern in patterns):
+            matched.append(gate)
+    return matched
+
+
+def _script_command(script_name, scripts):
+    spec = scripts.get(script_name) or {}
+    runtime = spec.get("runtime", "python")
+    entry = spec.get("entrypoint", "run.py")
+    rel = (CANONICAL_SCRIPTS / script_name / entry).as_posix()
+    if runtime == "node":
+        return f"node {rel}"
+    if runtime == "shell":
+        return f"sh {rel}"
+    return f"python {rel}"
+
+
+def append_gate_instructions(
+    body: str,
+    gates: Iterable[dict[str, Any]],
+    scripts: dict[str, dict[str, Any]],
+) -> str:
+    """Append a Mandatory Gates section to an agent or command body when gates match."""
+    if not gates:
+        return body
+    lines = ["", "## Mandatory Gates", ""]
+    for gate in gates:
+        when = gate.get("when", "before").upper()
+        on_fail = gate.get("on_fail", "block").upper()
+        name = gate["name"]
+        if gate.get("kind") == "script":
+            script_name = gate["script"]
+            cmd = _script_command(script_name, scripts)
+            detail = f"Run `{cmd}` with JSON input on stdin. On failure or false result: {on_fail}."
+        else:
+            msg = gate.get("message") or gate.get("description") or "Confirm with the user before proceeding."
+            detail = f"Require explicit human approval: {msg} (on decline: {on_fail})."
+        lines.append(f"- **{name}** ({when}): {detail}")
+    return body.rstrip() + "\n" + "\n".join(lines) + "\n"
+
+
+def gate_enforcement_warnings(
+    harness: str,
+    route: str,
+    gates: Iterable[dict[str, Any]],
+) -> list[str]:
+    """Return warnings when a gate relies on prompt-level enforcement on a harness."""
+    if not gates:
+        return []
+    kind = route.split("/", 1)[0]
+    if harness in PROMPT_ONLY_GATE_HARNESSES or (harness == "antigravity" and kind == "command"):
+        return [
+            f"{harness}: gate '{gate['name']}' on {route} relies on prompt-level enforcement"
+            for gate in gates
+        ]
+    return []

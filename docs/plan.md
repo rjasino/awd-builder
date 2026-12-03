@@ -1,0 +1,32 @@
+## Enhancement Plan
+
+- enhance eval to save results to a file. [done]
+- add memory to the agent. [done]
+- the agent should always ask the user if the new information discovered, or discuss within the session should be saved to the memory. [done]
+- the agent can pick the information from the memory automatically depending on the context of the conversation. [done]
+- the memory can also be retrieve manually if the user ask for it. [done]
+- the way how memory works is something like this: memory can be remember, recall, forget, compact, export and import. [done]
+- the idea is that memory is user only and should not be version controlled, so put it on gitignore. [done]
+- memory if portable and can be restore from workstation to workstation via export and import. [done]
+- the goal is to make generated workflow more robust and can be use with any agent harness. [done]
+- currently both command, scaffold and app supports different agent harness, for scaffold only opencode and claude code while for app the support is based on SpecKit integration. [done]
+- i want to consolidate agent harness support the following: [done]
+  - opencode
+  - claude code
+  - codex
+  - github copilot
+  - pi
+  - cursor
+- support should collapse under one standard and uses .agents for skill. [done]
+- i understand that not all agent harness support .agents folder but for those who do, please use it. [done]
+- the workflow-plan.yaml and app-workflow-plan.yaml should support multiple agent harness at once and use a script to sync across all agent harness. [done]
+- the idea is to build the workflow in accordance to .agents then run a script to sync across all agent harness. [done]
+- this way, we can maintain a single source of truth for the workflow while ensuring compatibility with different agent harnesses. [done]
+- how can we incorporate routing in the workflow-plan.yaml as the current setup is to generate the files but routing and evals are different thing that you need to establish post-scaffold. [done]
+- remove the override functions. [deferred]
+- let the harness handle the enhancement and override can be do directly to harness's settings. [deferred]
+- verify the sync command that it blocks updating the workflow because of command will regenerated. [done]
+- create a command for enhancing the canonical file to improve the workflow. [done]
+- this will require a `plan.md` path to read what needs to do. [done]
+- it will use the generator configured harness and model to execute the enhancement. [done]
+- with this it will not conflict on the process of syncing as we are targeting the canonical file then once done run sync to update the harness specific files. [done]

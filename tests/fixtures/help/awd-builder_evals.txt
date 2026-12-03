@@ -1,0 +1,10 @@
+usage: awd-builder evals [-h] action ...
+
+positional arguments:
+  action
+    init      generate routing eval cases for the workflow
+    run       run the routing evals against the workflow
+    diagnose  analyze failed cases from a saved routing eval run
+
+options:
+  -h, --help  show this help message and exit
