@@ -24,9 +24,9 @@ description: "Task list for SOP-First Workflow Builder implementation"
 
 **Purpose**: Add shared constants and baseline template structure needed across phases.
 
-- [ ] T001 Add `CANONICAL_MANIFEST` path constant (`Path(".awd-builder/canonical-manifest.json")`) and `CAPABILITY_LEVELS` / `HARNESS_CAPABILITIES` structure in `src/awd_builder/core/constants.py`
-- [ ] T002 [P] Update `src/awd_builder/resources/templates/workflow-plan.template.yaml` with a domain-neutral optional `sop:` example comment block while keeping existing component-only plans valid
-- [ ] T003 [P] Verify package-data loading for templates in `tests/test_package_data.py`
+- [X] T001 Add `CANONICAL_MANIFEST` path constant (`Path(".awd-builder/canonical-manifest.json")`) and `CAPABILITY_LEVELS` / `HARNESS_CAPABILITIES` structure in `src/awd_builder/core/constants.py`
+- [X] T002 [P] Update `src/awd_builder/resources/templates/workflow-plan.template.yaml` with a domain-neutral optional `sop:` example comment block while keeping existing component-only plans valid
+- [X] T003 [P] Verify package-data loading for templates in `tests/test_package_data.py`
 
 ---
 
@@ -36,9 +36,9 @@ description: "Task list for SOP-First Workflow Builder implementation"
 
 **⚠️ CRITICAL**: No user story implementation can begin until this phase is complete.
 
-- [ ] T004 Write failing unit tests for optional `sop:` validation, safe `sop.source_file` path checks, unique kebab-case `sop.steps[].id`, `open_questions` vs `blueprint_approved` guard, `sop_steps` reference checks, and legacy component-only plan compatibility in `tests/plan/test_sop_validation.py`
-- [ ] T005 Implement `check_sop()` and `check_sop_steps_refs()` in `src/awd_builder/plan/validation.py` enforcing `data-model.md` `SOPSpec.summary`, `SOPSpec.trigger`, `SOPSpec.actors`, `SOPSpec.source_file`, `SOPSpec.blueprint_approved`, `SOPSpec.open_questions`, `SOPSpec.steps`, `SOPStep.id`, `SOPStep.title`, `SOPStep.responsibility`, `SOPStep.agent_required`, `SOPStep.mapping` (`StepMapping.commands`, `StepMapping.agents`, `StepMapping.skills`, `StepMapping.scripts`, `StepMapping.gates`, `StepMapping.evals`), and `SOPStep.rationale`
-- [ ] T006 [P] Add `workflow_sop()` and `component_sop_steps()` accessors in `src/awd_builder/plan/exclusions.py`
+- [X] T004 Write failing unit tests for optional `sop:` validation, safe `sop.source_file` path checks, unique kebab-case `sop.steps[].id`, `open_questions` vs `blueprint_approved` guard, `sop_steps` reference checks, and legacy component-only plan compatibility in `tests/plan/test_sop_validation.py`
+- [X] T005 Implement `check_sop()` and `check_sop_steps_refs()` in `src/awd_builder/plan/validation.py` enforcing `data-model.md` `SOPSpec.summary`, `SOPSpec.trigger`, `SOPSpec.actors`, `SOPSpec.source_file`, `SOPSpec.blueprint_approved`, `SOPSpec.open_questions`, `SOPSpec.steps`, `SOPStep.id`, `SOPStep.title`, `SOPStep.responsibility`, `SOPStep.agent_required`, `SOPStep.mapping` (`StepMapping.commands`, `StepMapping.agents`, `StepMapping.skills`, `StepMapping.scripts`, `StepMapping.gates`, `StepMapping.evals`), and `SOPStep.rationale`
+- [X] T006 [P] Add `workflow_sop()` and `component_sop_steps()` accessors in `src/awd_builder/plan/exclusions.py`
 
 **Checkpoint**: Legacy component-only plans and SOP-first plans both validate and expose structured step/mapping data.
 
@@ -52,14 +52,14 @@ description: "Task list for SOP-First Workflow Builder implementation"
 
 ### Tests for User Story 1
 
-- [ ] T007 [P] [US1] Write failing unit tests for SOP-first discovery, targeted clarification prompts (no invented thresholds/approvers), readable blueprint rendering, mapping edits, and pre-approval generation block in `tests/scaffold/test_sop_interview.py`
-- [ ] T008 [P] [US1] Write failing CLI contract tests for `awd-builder scaffold --interview --sop-file --dry-run --approve` in `tests/cli/test_scaffold_sop.py`
+- [X] T007 [P] [US1] Write failing unit tests for SOP-first discovery, targeted clarification prompts (no invented thresholds/approvers), readable blueprint rendering, mapping edits, and pre-approval generation block in `tests/scaffold/test_sop_interview.py`
+- [X] T008 [P] [US1] Write failing CLI contract tests for `awd-builder scaffold --interview --sop-file --dry-run --approve` in `tests/cli/test_scaffold_sop.py`
 
 ### Implementation for User Story 1
 
-- [ ] T009 [P] [US1] Add domain-agnostic SOP analysis and clarification prompt builders in `src/awd_builder/scaffold/prompts.py`
-- [ ] T010 [US1] Evolve `src/awd_builder/scaffold/interview.py` to collect SOP facts (`SOPSpec.summary`, `SOPSpec.trigger`, `SOPSpec.actors`, `SOPSpec.steps` in `data-model.md`), surface `SOPSpec.open_questions` for policy gaps without inventing rules, render a domain-readable blueprint with `SOPStep.mapping` and `SOPStep.rationale`, allow interactive step/mapping edits, and gate `SOPSpec.blueprint_approved`
-- [ ] T011 [US1] Wire `--sop-file`, `--dry-run`, and `--approve` flags into `src/awd_builder/cli/commands/scaffold.py` per `contracts/cli-contract.md`
+- [X] T009 [P] [US1] Add domain-agnostic SOP analysis and clarification prompt builders in `src/awd_builder/scaffold/prompts.py`
+- [X] T010 [US1] Evolve `src/awd_builder/scaffold/interview.py` to collect SOP facts (`SOPSpec.summary`, `SOPSpec.trigger`, `SOPSpec.actors`, `SOPSpec.steps` in `data-model.md`), surface `SOPSpec.open_questions` for policy gaps without inventing rules, render a domain-readable blueprint with `SOPStep.mapping` and `SOPStep.rationale`, allow interactive step/mapping edits, and gate `SOPSpec.blueprint_approved`
+- [X] T011 [US1] Wire `--sop-file`, `--dry-run`, and `--approve` flags into `src/awd_builder/cli/commands/scaffold.py` per `contracts/cli-contract.md`
 
 **Checkpoint**: User Story 1 is independently functional and testable—domain experts can author, clarify, and review an SOP blueprint without generating backend files prematurely.
 
@@ -73,14 +73,14 @@ description: "Task list for SOP-First Workflow Builder implementation"
 
 ### Tests for User Story 2
 
-- [ ] T012 [P] [US2] Write failing unit tests for canonical manifest digest tracking, `sop_steps` provenance propagation, agentless/multi-piece step generation, and manual customization diff protection in `tests/scaffold/test_canonical_manifest.py`
-- [ ] T013 [P] [US2] Write failing integration tests for blueprint-to-backend generation and legacy manual plan coexistence in `tests/scaffold/test_sop_generation.py`
+- [X] T012 [P] [US2] Write failing unit tests for canonical manifest digest tracking, `sop_steps` provenance propagation, agentless/multi-piece step generation, and manual customization diff protection in `tests/scaffold/test_canonical_manifest.py`
+- [X] T013 [P] [US2] Write failing integration tests for blueprint-to-backend generation and legacy manual plan coexistence in `tests/scaffold/test_sop_generation.py`
 
 ### Implementation for User Story 2
 
-- [ ] T014 [P] [US2] Implement `CanonicalManifest` (`CanonicalManifest.version`, `CanonicalManifest.files`, `CanonicalFileRecord.sha256`, `CanonicalFileRecord.origin`, `CanonicalFileRecord.sop_steps` in `data-model.md`) load, save, safe-path check, and unified diff helpers in `src/awd_builder/scaffold/manifest.py`
-- [ ] T015 [US2] Update `src/awd_builder/scaffold/workflow.py` to require `SOPSpec.blueprint_approved` (`data-model.md`) for `sop:` plans, generate only mapped components/scripts/gates (skipping agent creation when `SOPStep.agent_required` is `false`), record `sop_steps` provenance, and protect customized files via `src/awd_builder/scaffold/manifest.py`
-- [ ] T016 [US2] Update `src/awd_builder/cli/commands/scaffold.py` to display proposed diffs and protected-file summaries during regeneration
+- [X] T014 [P] [US2] Implement `CanonicalManifest` (`CanonicalManifest.version`, `CanonicalManifest.files`, `CanonicalFileRecord.sha256`, `CanonicalFileRecord.origin`, `CanonicalFileRecord.sop_steps` in `data-model.md`) load, save, safe-path check, and unified diff helpers in `src/awd_builder/scaffold/manifest.py`
+- [X] T015 [US2] Update `src/awd_builder/scaffold/workflow.py` to require `SOPSpec.blueprint_approved` (`data-model.md`) for `sop:` plans, generate only mapped components/scripts/gates (skipping agent creation when `SOPStep.agent_required` is `false`), record `sop_steps` provenance, and protect customized files via `src/awd_builder/scaffold/manifest.py`
+- [X] T016 [US2] Update `src/awd_builder/cli/commands/scaffold.py` to display proposed diffs and protected-file summaries during regeneration
 
 **Checkpoint**: User Stories 1 and 2 work together end-to-end—blueprints generate traceable canonical components, and manual customizations and legacy plans are preserved.
 
@@ -94,15 +94,15 @@ description: "Task list for SOP-First Workflow Builder implementation"
 
 ### Tests for User Story 3
 
-- [ ] T017 [P] [US3] Write failing unit tests for `HARNESS_CAPABILITIES` coverage of all 7 `WORKFLOW_HARNESS_NAMES` and capability report formatting in `tests/sync/test_capabilities.py`
-- [ ] T018 [P] [US3] Write failing CLI/sync tests for harness switching preserving SOP/evals and emitting pre-publication capability warnings in `tests/cli/test_switch_capabilities.py`
+- [X] T017 [P] [US3] Write failing unit tests for `HARNESS_CAPABILITIES` coverage of all 7 `WORKFLOW_HARNESS_NAMES` and capability report formatting in `tests/sync/test_capabilities.py`
+- [X] T018 [P] [US3] Write failing CLI/sync tests for harness switching preserving SOP/evals and emitting pre-publication capability warnings in `tests/cli/test_switch_capabilities.py`
 
 ### Implementation for User Story 3
 
-- [ ] T019 [P] [US3] Populate `HARNESS_CAPABILITIES` in `src/awd_builder/core/constants.py` covering `HarnessCapabilityProfile.harness`, `HarnessCapabilityProfile.agents`, `HarnessCapabilityProfile.skills`, `HarnessCapabilityProfile.commands`, `HarnessCapabilityProfile.script_gates`, `HarnessCapabilityProfile.approval_gates`, and `HarnessCapabilityProfile.notes` (`data-model.md`)
-- [ ] T020 [US3] Create `src/awd_builder/sync/capabilities.py` to evaluate workflow controls against `HARNESS_CAPABILITIES` and format pre-publication capability reports
-- [ ] T021 [US3] Refactor `src/awd_builder/sync/gates.py` and `src/awd_builder/sync/outputs.py` to consume `src/awd_builder/sync/capabilities.py` instead of hardcoded harness sets
-- [ ] T022 [US3] Update `src/awd_builder/cli/commands/sync.py` and `src/awd_builder/cli/commands/switch.py` to print the capability report before/during publication
+- [X] T019 [P] [US3] Populate `HARNESS_CAPABILITIES` in `src/awd_builder/core/constants.py` covering `HarnessCapabilityProfile.harness`, `HarnessCapabilityProfile.agents`, `HarnessCapabilityProfile.skills`, `HarnessCapabilityProfile.commands`, `HarnessCapabilityProfile.script_gates`, `HarnessCapabilityProfile.approval_gates`, and `HarnessCapabilityProfile.notes` (`data-model.md`)
+- [X] T020 [US3] Create `src/awd_builder/sync/capabilities.py` to evaluate workflow controls against `HARNESS_CAPABILITIES` and format pre-publication capability reports
+- [X] T021 [US3] Refactor `src/awd_builder/sync/gates.py` and `src/awd_builder/sync/outputs.py` to consume `src/awd_builder/sync/capabilities.py` instead of hardcoded harness sets
+- [X] T022 [US3] Update `src/awd_builder/cli/commands/sync.py` and `src/awd_builder/cli/commands/switch.py` to print the capability report before/during publication
 
 **Checkpoint**: Harness switching preserves all SOP/domain artifacts and reports exact enforcement limitations.
 
@@ -116,14 +116,14 @@ description: "Task list for SOP-First Workflow Builder implementation"
 
 ### Tests for User Story 4
 
-- [ ] T023 [P] [US4] Write failing unit tests for `OutcomeCase` SOP extensions (`sop_step`, `case_type`, `expected_escalation`, `expected_gate_action`) and negative/escalation assertions in `tests/evals/test_sop_outcomes.py`
-- [ ] T024 [P] [US4] Write failing unit tests for optional `sop_step` recording in `tests/core/test_trace_sop.py`
+- [X] T023 [P] [US4] Write failing unit tests for `OutcomeCase` SOP extensions (`sop_step`, `case_type`, `expected_escalation`, `expected_gate_action`) and negative/escalation assertions in `tests/evals/test_sop_outcomes.py`
+- [X] T024 [P] [US4] Write failing unit tests for optional `sop_step` recording in `tests/core/test_trace_sop.py`
 
 ### Implementation for User Story 4
 
-- [ ] T025 [P] [US4] Extend `src/awd_builder/core/trace.py` to accept optional `sop_step` on run trace events
-- [ ] T026 [US4] Extend `load_outcome_cases()` and execution checks in `src/awd_builder/evals/outcomes.py` to validate and evaluate `OutcomeCase.sop_step`, `OutcomeCase.case_type`, `OutcomeCase.expected_escalation`, and `OutcomeCase.expected_gate_action` (`data-model.md`)
-- [ ] T027 [US4] Update `src/awd_builder/evals/report.py` to summarize SOP step coverage, gate behavior, and missing-information escalation results
+- [X] T025 [P] [US4] Extend `src/awd_builder/core/trace.py` to accept optional `sop_step` on run trace events
+- [X] T026 [US4] Extend `load_outcome_cases()` and execution checks in `src/awd_builder/evals/outcomes.py` to validate and evaluate `OutcomeCase.sop_step`, `OutcomeCase.case_type`, `OutcomeCase.expected_escalation`, and `OutcomeCase.expected_gate_action` (`data-model.md`)
+- [X] T027 [US4] Update `src/awd_builder/evals/report.py` to summarize SOP step coverage, gate behavior, and missing-information escalation results
 
 **Checkpoint**: All 4 user stories are independently complete and testable.
 
@@ -133,9 +133,9 @@ description: "Task list for SOP-First Workflow Builder implementation"
 
 **Purpose**: Final verification, documentation updates, and full test/lint pass across the repository.
 
-- [ ] T028 [P] Update `README.md` and `docs/architecture.md` with SOP-first authoring, blueprint review, customization protection, and harness capability reporting guidance
-- [ ] T029 Run quickstart validation scenarios from `specs/002-sop-first-workflow-builder/quickstart.md`
-- [ ] T030 Run full test suite (`.venv\Scripts\python.exe -m unittest discover -s tests`) and linter (`.venv\Scripts\ruff.exe check src tests`)
+- [X] T028 [P] Update `README.md` and `docs/architecture.md` with SOP-first authoring, blueprint review, customization protection, and harness capability reporting guidance
+- [X] T029 Run quickstart validation scenarios from `specs/002-sop-first-workflow-builder/quickstart.md`
+- [X] T030 Run full test suite (`.venv\Scripts\python.exe -m unittest discover -s tests`) and linter (`.venv\Scripts\ruff.exe check src tests`)
 
 ---
 

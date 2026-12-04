@@ -49,11 +49,11 @@ awd-builder/
 │   ├── cli/                    # argparse root + thin command dispatchers
 │   │   ├── main.py             # build_parser(), main()
 │   │   └── commands/           # init/scaffold, app, enhance, evals, sync, switch, overrides
-│   ├── core/                   # dependency-free primitives (errors, constants, fs, harnesses, process, state)
-│   ├── plan/                   # workflow-plan.yaml loading, validation, exclusions
-│   ├── sync/                   # markdown/TOML, overrides, harness outputs, manifest, engine, enhance
-│   ├── evals/                  # components, cases, runner, analysis, report, workflows
-│   ├── scaffold/               # prompts, memory, workflow, app (Spec Kit)
+│   ├── core/                   # dependency-free primitives (errors, constants, fs, harnesses, process, state, trace)
+│   ├── plan/                   # workflow-plan.yaml loading, validation (including optional sop:), exclusions
+│   ├── sync/                   # markdown/TOML, overrides, capabilities, harness outputs, manifest, engine, enhance
+│   ├── evals/                  # components, cases, outcomes, runner, analysis, report, workflows
+│   ├── scaffold/               # prompts, interview, manifest (customization protection), memory, scripts, workflow, app
 │   ├── resources/              # bundled non-Python assets (templates/, skills/, commands/)
 │   └── lib.py, app.py, enhance.py, overrides.py, switch.py  # deprecated compatibility shims
 ├── tests/                      # mirrors src/awd_builder/ (cli/, core/, plan/, sync/, evals/, scaffold/, fixtures/)
