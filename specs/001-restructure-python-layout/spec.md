@@ -4,11 +4,13 @@
 
 **Created**: 2026-12-02
 
-**Status**: Draft
+**Completed**: 2026-12-02
+
+**Status**: Complete
 
 **Input**: User description: "I want to restructure the codebase to make it more neat so it will be easy to modify and improve. The goal is to structure it as how a typical python app is being made. suggest folder structure."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Find and change code quickly (Priority: P1)
 
@@ -63,7 +65,7 @@ A new contributor familiar with typical Python projects expects a `src/` package
 - `scripts/install.py` reads the version from the package; it must keep working after relocation.
 - Circular dependencies between modules (e.g. `overrides` and `evals` importing private helpers from `sync`) must be resolved by moving shared helpers into a shared location rather than importing private names.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -85,7 +87,7 @@ A new contributor familiar with typical Python projects expects a `src/` package
 - **Bundled asset**: Non-code files (YAML templates, skill and command markdown) shipped with the package.
 - **Public interface**: The command-line commands/options and the importable module paths users may rely on.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
@@ -96,7 +98,7 @@ A new contributor familiar with typical Python projects expects a `src/` package
 - **SC-005**: A new contributor sets up, runs tests, and runs the CLI in under 10 minutes using only the README.
 - **SC-006**: Zero circular imports and zero cross-module imports of private names.
 
-## Suggested Folder Structure *(non-binding; to be finalized in planning)*
+## Suggested Folder Structure _(non-binding; to be finalized in planning)_
 
 ```text
 awd-builder/

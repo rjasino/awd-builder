@@ -2,10 +2,11 @@
 
 **Feature Branch**: `002-sop-first-workflow-builder`  
 **Created**: 2026-12-04  
-**Status**: Draft  
+**Completed**: 2026-12-04
+**Status**: Complete  
 **Input**: User description: "read @[specs/002-sop-first-workflow-builder/specify-input.md]"
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Author and Review Workflow Blueprint from an SOP (Priority: P1)
 
@@ -78,7 +79,7 @@ The team defines representative successful, edge, and negative domain examples a
 - What happens when a target harness lacks native enforcement for an approval gate or deterministic check? The adapter reports the gap explicitly before publication and never presents instruction-based behavior as enforced control.
 - What happens when a workflow author describes a process from a non-software domain (such as healthcare triage, procurement, compliance review, or customer operations)? All prompts, blueprints, examples, and required fields remain domain-agnostic without assuming software engineering concepts.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -97,7 +98,7 @@ The team defines representative successful, edge, and negative domain examples a
 - **FR-013**: The workflow MUST support evaluation against domain-provided examples—including successful, edge, and negative cases—checking SOP adherence, gate behavior, missing-information escalation, and expected outcomes, and MUST retain evaluation definitions and run records with the version-controlled workflow source.
 - **FR-014**: The guided authoring experience, blueprint presentation, and required workflow structures MUST remain domain-agnostic and MUST NOT assume software engineering, application development, or any specific business function.
 
-### Key Entities *(include if feature involves data)*
+### Key Entities _(include if feature involves data)_
 
 - **SOP Brief**: The domain-language process description capturing triggers, actors, ordered or conditional steps, inputs, decisions, outputs, fixed rules, exceptions, approval points, and illustrative examples.
 - **Workflow Blueprint**: A readable, editable design artifact produced from the SOP brief that details each step's responsibility, required context, expected output, exception path, human checkpoint, proposed workflow piece(s), and mapping rationale.
@@ -106,7 +107,7 @@ The team defines representative successful, edge, and negative domain examples a
 - **Harness Capability Report**: A pre-publication summary produced per target harness detailing how each workflow control is realized (natively enforced, instruction-based, or unsupported) and highlighting any capability gaps.
 - **Evaluation Suite and Run Record**: Version-controlled normal, edge, and negative domain test cases with expected outcomes and recorded execution results used to validate SOP compliance and guide revisions.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
