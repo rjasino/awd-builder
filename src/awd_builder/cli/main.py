@@ -4,7 +4,7 @@ import argparse
 import sys
 
 from .. import __version__
-from .commands import app, enhance, evals, overrides, runs, scaffold, switch, sync
+from .commands import app, blueprint, enhance, evals, overrides, runs, scaffold, switch, sync
 
 
 def build_parser():
@@ -20,6 +20,7 @@ def build_parser():
     subparsers = parser.add_subparsers(dest="command", required=True, metavar="command")
 
     scaffold.register(subparsers)
+    blueprint.register(subparsers)
     app.register(subparsers)
     enhance.register(subparsers)
     evals.register(subparsers)

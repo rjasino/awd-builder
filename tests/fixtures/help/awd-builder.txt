@@ -7,6 +7,7 @@ routing evals and scaffold Spec Kit applications.
 positional arguments:
   command
     scaffold   create an agentic workflow from a plan file
+    blueprint  reconcile Layer 1 SOP sources with a Layer 2 workflow blueprint
     app        scaffold an application project with GitHub Spec Kit
     enhance    enhance one canonical workflow file from a Markdown plan, then
                sync harnesses

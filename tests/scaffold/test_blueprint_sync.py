@@ -1,0 +1,99 @@
+"""Unit tests for SOP drift detection and incremental Layer 2 blueprint diffing."""
+
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+from awd_builder.core.errors import WorkflowError
+from awd_builder.scaffold.blueprint_sync import detect_sop_drift, sync_blueprint
+
+
+def _write_blueprint(root: Path, sop_text: str) -> tuple[Path, Path]:
+    sop_path = root / "sop.md"
+    sop_path.write_text(sop_text, encoding="utf-8")
+    sha = hashlib.sha256(sop_path.read_bytes()).hexdigest()
+    plan = {
+        "name": "hiring-flow",
+        "generator": "claude-code",
+        "harnesses": ["claude-code"],
+        "sop": {
+            "summary": "Hiring process.",
+            "trigger": "Requisition opened.",
+            "blueprint_approved": True,
+            "open_questions": [],
+            "sources": [{"path": "sop.md", "sha256": sha, "kind": "text"}],
+            "steps": [
+                {
+                    "id": "shortlist",
+                    "title": "Shortlist",
+                    "responsibility": "Screen applicants.",
+                    "mapping": {"agents": ["screener"]},
+                }
+            ],
+        },
+        "agents": [{"name": "screener", "description": "Screen applicants.", "sop_steps": ["shortlist"]}],
+    }
+    bp_path = root / "blueprint.yaml"
+    bp_path.write_text(yaml.safe_dump(plan, sort_keys=False), encoding="utf-8")
+    return sop_path, bp_path
+
+
+class BlueprintSyncTests(unittest.TestCase):
+    def test_detect_sop_drift_states(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sop_path, bp_path = _write_blueprint(root, "Step 1: Shortlist.")
+            plan = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            self.assertEqual(detect_sop_drift(root, plan), "unchanged")
+
+            sop_path.write_text("Step 1: Shortlist.\nStep 2: Interview.", encoding="utf-8")
+            self.assertEqual(detect_sop_drift(root, plan), "modified")
+
+            sop_path.unlink()
+            with self.assertRaises(WorkflowError):
+                detect_sop_drift(root, plan)
+
+    def test_sync_blueprint_proposes_diff_and_respects_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sop_path, bp_path = _write_blueprint(root, "Step 1: Shortlist.")
+            sop_path.write_text("Step 1: Shortlist.\nStep 2: Technical interview.", encoding="utf-8")
+
+            updated_plan = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            updated_plan["sop"]["steps"].append(
+                {
+                    "id": "interview",
+                    "title": "Technical Interview",
+                    "responsibility": "Conduct technical interview.",
+                    "mapping": {"agents": ["interviewer"]},
+                }
+            )
+            updated_plan["agents"].append(
+                {"name": "interviewer", "description": "Conduct interview.", "sop_steps": ["interview"]}
+            )
+
+            outputs = []
+            with patch(
+                "awd_builder.scaffold.blueprint_sync.run_agent",
+                return_value=(0, yaml.safe_dump(updated_plan, sort_keys=False), ""),
+            ):
+                changed = sync_blueprint(
+                    root,
+                    plan_path=bp_path,
+                    input_fn=lambda _: "reject",
+                    output_fn=outputs.append,
+                )
+
+            self.assertTrue(changed)
+            self.assertTrue(any("+" in line for line in outputs))
+            saved = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            self.assertFalse(saved["sop"]["blueprint_approved"])
+            self.assertEqual(len(saved["sop"]["steps"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -78,6 +78,14 @@ def build_sop_blueprint_prompt(answers):
     """Build a domain-agnostic prompt that converts an SOP brief into a reviewable blueprint."""
     model_line = f"model: {answers['model']}\n" if answers.get("model") else ""
     harnesses_yaml = "\n".join(f"  - {h}" for h in answers["harnesses"])
+    binary_refs = answers.get("sop_binary_refs") or []
+    binary_section = ""
+    if binary_refs:
+        refs_lines = "\n".join(f"- {ref['path']} ({ref['kind']})" for ref in binary_refs)
+        binary_section = (
+            "\nAdditional visual/binary SOP files to inspect in the workspace:\n"
+            f"{refs_lines}\n"
+        )
     return (
         "Analyze the following Standard Operating Procedure (SOP) and propose a readable `workflow-plan.yaml` "
         "blueprint.\n"
@@ -87,7 +95,8 @@ def build_sop_blueprint_prompt(answers):
         f"- Process & trigger: {answers['goal']}\n"
         f"- Main steps: {answers['steps']}\n"
         f"- Fixed rules: {answers['rules']}\n"
-        f"- Human approval checkpoints: {answers['approvals']}\n\n"
+        f"- Human approval checkpoints: {answers['approvals']}\n"
+        f"{binary_section}\n"
         "Strict SOP-first rules:\n"
         "- Remain domain-agnostic; do not assume software engineering unless the SOP is about software.\n"
         "- You MUST NOT invent policy, thresholds, approval authority, or evidence requirements.\n"
@@ -126,4 +135,25 @@ def build_sop_blueprint_prompt(answers):
         "        scripts: [<script-name>]\n"
         "        gates: [<gate-name>]\n"
         "      rationale: <short reason for the mapping>\n"
+    )
+
+
+def build_blueprint_update_prompt(current_yaml, ingested):
+    """Build a prompt to reconcile an existing Layer 2 blueprint with updated Layer 1 SOP sources."""
+    binary_refs = ingested.get("binary_refs") or []
+    binary_section = ""
+    if binary_refs:
+        refs_lines = "\n".join(f"- {ref['path']} ({ref['kind']})" for ref in binary_refs)
+        binary_section = f"\nVisual/binary SOP files to inspect:\n{refs_lines}\n"
+    return (
+        "Update the existing Layer 2 workflow blueprint YAML to reflect the current Layer 1 SOP sources.\n"
+        "Output ONLY valid YAML (no prose before or after, no markdown fences).\n\n"
+        "Reconciliation rules:\n"
+        "- Preserve existing `sop.steps[].id` values, `sop_steps` links, and manual component customizations "
+        "where still valid.\n"
+        "- Do NOT invent policy, thresholds, or approval authority; put new gaps into `sop.open_questions`.\n"
+        "- Set `sop.blueprint_approved: false` so the author can review the proposed diff.\n\n"
+        f"Current blueprint YAML:\n{current_yaml}\n\n"
+        f"Updated SOP text:\n{ingested.get('extracted_text') or '(see attached binary/image SOP files)'}\n"
+        f"{binary_section}"
     )

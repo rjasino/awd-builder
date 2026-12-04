@@ -1,0 +1,14 @@
+usage: awd-builder blueprint sync [-h] [--plan PLAN] [--sop-file SOP_FILES]
+                                  [--approve] [--dry-run]
+                                  [path]
+
+positional arguments:
+  path                  project folder (default: current folder)
+
+options:
+  -h, --help            show this help message and exit
+  --plan PLAN           blueprint or plan file, relative to project folder
+  --sop-file SOP_FILES  additional SOP file to include in reconciliation
+                        (repeatable)
+  --approve             mark the updated blueprint as approved
+  --dry-run             print the reconciliation prompt without writing

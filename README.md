@@ -57,13 +57,13 @@ pipx upgrade awd-builder
    awd-builder scaffold init
    ```
 
-   Or answer plain-language questions (or pass `--sop-file <path>`) to let `awd-builder` analyze an SOP, ask about missing policies, and present a reviewable blueprint before generating components:
+   Or answer plain-language questions (or pass `--sop-file <path>`, repeatable for `.md`, `.txt`, `.docx`, `.pdf`, or images) to let `awd-builder` analyze an SOP, ask about missing policies, and present a reviewable blueprint before generating components:
 
    ```bash
-   awd-builder scaffold interview --sop-file docs/sop.md
+   awd-builder scaffold interview --sop-file docs/sop.pdf --sop-file docs/flow.png --blueprint
    ```
 
-   Review the blueprint in `workflow-plan.yaml` (and set `sop.blueprint_approved: true`, or pass `--approve` once open questions are resolved) before running `awd-builder scaffold run`.
+   Review the blueprint in `blueprint.yaml` (or `workflow-plan.yaml`), answer any open questions (persisted back to Layer 1 without mutating binary SOPs), and run `awd-builder blueprint sync` whenever your SOP documents change. Set `sop.blueprint_approved: true` (or pass `--approve`) before running `awd-builder scaffold run`.
 
    You can also start from a domain preset with `--template`: `general` (default), `operations`, `research`, or `software`.
 

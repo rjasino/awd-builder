@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -16,6 +17,7 @@ from ..core.constants import (
     NAME_PATTERN,
     OPENCODE_MODEL_PATTERN,
     SCRIPT_RUNTIMES,
+    SOP_SOURCE_KINDS,
     WORKFLOW_HARNESS_NAMES,
 )
 from ..core.errors import WorkflowError
@@ -190,6 +192,27 @@ def check_opencode_model(value, where):
 
 _SOP_MAPPING_KEYS = ("commands", "agents", "skills", "scripts", "gates", "evals")
 _SOP_LIST_FIELDS = ("inputs", "decisions", "outputs", "rules", "exceptions", "approvals", "examples")
+_SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+
+def check_sop_sources(sources: Any) -> None:
+    """Validate optional 'sop.sources' entries (path, sha256, kind)."""
+    if sources is None:
+        return
+    if not isinstance(sources, list):
+        raise WorkflowError("'sop.sources' must be a list")
+    for entry in sources:
+        if not isinstance(entry, dict):
+            raise WorkflowError("every entry in 'sop.sources' must be a mapping")
+        _check_safe_relative_file(entry.get("path"), "sop.sources[].path")
+        sha = entry.get("sha256")
+        if not isinstance(sha, str) or not _SHA256_PATTERN.fullmatch(sha):
+            raise WorkflowError(f"sop source '{entry.get('path')}' must have a 64-char lowercase hex 'sha256'")
+        kind = entry.get("kind")
+        if kind not in SOP_SOURCE_KINDS:
+            raise WorkflowError(
+                f"sop source '{entry.get('path')}' kind must be one of: {', '.join(SOP_SOURCE_KINDS)}"
+            )
 
 
 def _check_safe_relative_file(value: Any, field: str) -> None:
@@ -228,6 +251,7 @@ def check_sop(sop: dict[str, Any] | None) -> set[str]:
         _check_string_list(sop["actors"], "sop.actors")
     if sop.get("source_file") is not None:
         _check_safe_relative_file(sop["source_file"], "sop.source_file")
+    check_sop_sources(sop.get("sources"))
     open_questions = sop.get("open_questions") or []
     if open_questions:
         _check_string_list(open_questions, "sop.open_questions")

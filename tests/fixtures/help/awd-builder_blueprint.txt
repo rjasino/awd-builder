@@ -1,0 +1,8 @@
+usage: awd-builder blueprint [-h] action ...
+
+positional arguments:
+  action
+    sync      detect SOP changes and propose a blueprint diff
+
+options:
+  -h, --help  show this help message and exit

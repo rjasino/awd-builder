@@ -14,6 +14,7 @@ from ..core.harnesses import normalize_harness_name
 from ..core.process import run_agent
 from ..plan.validation import validate_plan
 from .prompts import build_sop_blueprint_prompt
+from .sop_ingest import check_multimodal_support, ingest_sop_files, persist_clarifications
 
 INTERVIEW_TIMEOUT_SECONDS = 300
 
@@ -65,28 +66,33 @@ def collect_interview_answers(
     harnesses: str | list[str] | None = None,
     model: str | None = None,
     sop_file: Path | str | None = None,
+    sop_files: list[Path | str] | None = None,
     target: Path | str | None = None,
     default_name: str = "my-workflow",
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
 ) -> dict[str, Any]:
-    """Collect workflow requirements interactively, from arguments, or from an SOP file."""
-    sop_source_file = None
+    """Collect workflow requirements interactively, from arguments, or from SOP files."""
+    sop_inputs: list[Path | str] = []
     if sop_file is not None:
-        sop_path = Path(sop_file)
-        if not sop_path.is_file():
-            raise WorkflowError(f"SOP file not found: {sop_file}")
-        sop_text = sop_path.read_text(encoding="utf-8").strip()
-        if not sop_text:
-            raise WorkflowError(f"SOP file is empty: {sop_file}")
-        goal = goal or sop_text
-        if target is not None:
-            try:
-                sop_source_file = sop_path.resolve().relative_to(Path(target).resolve()).as_posix()
-            except ValueError:
-                sop_source_file = sop_path.name
-        else:
-            sop_source_file = sop_path.name
+        sop_inputs.append(sop_file)
+    if sop_files:
+        sop_inputs.extend(sop_files)
+
+    sop_source_file = None
+    sop_sources: list[dict[str, str]] = []
+    sop_binary_refs: list[dict[str, str]] = []
+    if sop_inputs:
+        ingested = ingest_sop_files(sop_inputs, target=target)
+        sop_sources = ingested["sources"]
+        sop_binary_refs = ingested["binary_refs"]
+        sop_source_file = sop_sources[0]["path"]
+        extracted = ingested["extracted_text"]
+        if not goal:
+            if extracted:
+                goal = extracted
+            else:
+                goal = "Analyze the attached SOP document(s): " + ", ".join(s["path"] for s in sop_sources)
 
     interactive = goal is None
     if interactive:
@@ -180,6 +186,8 @@ def collect_interview_answers(
         "harnesses": resolved_harnesses,
         "model": resolved_model,
         "sop_source_file": sop_source_file,
+        "sop_sources": sop_sources,
+        "sop_binary_refs": sop_binary_refs,
     }
 
 
@@ -282,6 +290,7 @@ def review_blueprint(
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
     approve: bool = False,
+    target: Path | str | None = None,
 ) -> dict[str, Any]:
     """Resolve open SOP questions and obtain explicit human approval of the blueprint."""
     sop = plan.get("sop")
@@ -306,7 +315,11 @@ def review_blueprint(
                 remaining.append(question)
         sop["open_questions"] = remaining
         if clarifications:
-            sop["clarifications"] = clarifications
+            if target is not None and isinstance(sop.get("sources"), list) and sop["sources"]:
+                sop["sources"] = persist_clarifications(target, sop["sources"], clarifications)
+            else:
+                existing_clar = list(sop.get("clarifications") or [])
+                sop["clarifications"] = existing_clar + clarifications
         if remaining:
             sop["blueprint_approved"] = False
             return plan
@@ -346,9 +359,13 @@ def run_interview(
 
     prompt = (
         build_sop_blueprint_prompt(answers)
-        if answers.get("sop_source_file")
+        if answers.get("sop_source_file") or answers.get("sop_sources")
         else build_interview_prompt(answers)
     )
+    for warning in check_multimodal_support(
+        answers["generator"], {"binary_refs": answers.get("sop_binary_refs") or []}
+    ):
+        output_fn(f"warning: {warning}")
     if dry_run:
         print("=== interview prompt ===")
         print(prompt)
@@ -385,8 +402,10 @@ def run_interview(
     if isinstance(plan.get("sop"), dict):
         if answers.get("sop_source_file") and "source_file" not in plan["sop"]:
             plan["sop"]["source_file"] = answers["sop_source_file"]
+        if answers.get("sop_sources") and "sources" not in plan["sop"]:
+            plan["sop"]["sources"] = answers["sop_sources"]
         if approve or interactive_review:
-            review_blueprint(plan, input_fn=input_fn, output_fn=output_fn, approve=approve)
+            review_blueprint(plan, input_fn=input_fn, output_fn=output_fn, approve=approve, target=target)
 
     validate_plan(plan)
     dest.parent.mkdir(parents=True, exist_ok=True)

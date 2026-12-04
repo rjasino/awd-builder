@@ -8,7 +8,9 @@ OPENCODE_MODEL_PATTERN = re.compile(r"^[^\s#/]+/[^\s#]+(?:#[^\s#]+)?$")
 EVAL_ROUTE_PATTERN = re.compile(r"^(agent|skill|command)/(?:[a-z0-9*?]+(?:-[a-z0-9*?]+)*)$")
 
 PLAN_FILE = "workflow-plan.yaml"
+BLUEPRINT_FILE = "blueprint.yaml"
 APP_PLAN_FILE = "app-workflow-plan.yaml"
+SOP_SOURCE_KINDS = ("text", "docx", "pdf", "image", "clarifications")
 EVAL_FILE = "evals/routing.yaml"
 OUTCOME_EVAL_FILE = "evals/outcomes.yaml"
 EVAL_SUITES = ("routing", "outcomes", "all")
@@ -119,6 +121,7 @@ HARNESS_CAPABILITIES = {
         "commands": "native",
         "script_gates": "native",
         "approval_gates": "native",
+        "multimodal_sop": "native",
         "notes": "Supports native agents, skills, commands, and gate definitions.",
     },
     "opencode": {
@@ -127,6 +130,7 @@ HARNESS_CAPABILITIES = {
         "commands": "native",
         "script_gates": "native",
         "approval_gates": "native",
+        "multimodal_sop": "native",
         "notes": "Supports native subagents, skills, commands, and gate definitions.",
     },
     "antigravity": {
@@ -135,6 +139,7 @@ HARNESS_CAPABILITIES = {
         "commands": "native",
         "script_gates": "partial",
         "approval_gates": "partial",
+        "multimodal_sop": "native",
         "notes": "Command routes rely on prompt-level gate enforcement.",
     },
     "codex": {
@@ -143,6 +148,7 @@ HARNESS_CAPABILITIES = {
         "commands": "native",
         "script_gates": "instruction",
         "approval_gates": "instruction",
+        "multimodal_sop": "native",
         "notes": "Gates rely on prompt-level enforcement.",
     },
     "github-copilot": {
@@ -151,6 +157,7 @@ HARNESS_CAPABILITIES = {
         "commands": "native",
         "script_gates": "instruction",
         "approval_gates": "instruction",
+        "multimodal_sop": "unsupported",
         "notes": "Gates rely on prompt-level enforcement.",
     },
     "pi": {
@@ -159,6 +166,7 @@ HARNESS_CAPABILITIES = {
         "commands": "native",
         "script_gates": "instruction",
         "approval_gates": "instruction",
+        "multimodal_sop": "unsupported",
         "notes": "Agents project as skills; gates rely on prompt-level enforcement.",
     },
     "cursor": {
@@ -167,6 +175,7 @@ HARNESS_CAPABILITIES = {
         "commands": "native",
         "script_gates": "instruction",
         "approval_gates": "instruction",
+        "multimodal_sop": "unsupported",
         "notes": "Gates rely on prompt-level enforcement.",
     },
 }

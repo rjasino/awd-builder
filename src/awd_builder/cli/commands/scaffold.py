@@ -3,11 +3,11 @@
 import sys
 from pathlib import Path
 
-from ...core.constants import GENERATOR_NAMES, PLAN_FILE, PLAN_PRESETS
+from ...core.constants import BLUEPRINT_FILE, GENERATOR_NAMES, PLAN_FILE, PLAN_PRESETS
 from ...core.errors import WorkflowError
 from ...core.fs import write_template
 from ...plan.exclusions import workflow_generator, workflow_harnesses
-from ...plan.loader import load_plan
+from ...plan.loader import load_plan, resolve_plan_file
 from ...scaffold.interview import collect_interview_answers, run_interview
 from ...scaffold.workflow import scaffold
 
@@ -39,17 +39,19 @@ def run_interview_cmd(args):
             generator=args.generator,
             harnesses=args.harnesses,
             model=args.model,
-            sop_file=args.sop_file,
+            sop_files=args.sop_files,
             target=target,
             default_name=target.name or "my-workflow",
         )
+        plan_file = BLUEPRINT_FILE if args.blueprint else PLAN_FILE
         dest = run_interview(
             target,
             answers=answers,
             dry_run=args.dry_run,
             force=args.force,
             approve=args.approve,
-            interactive_review=bool(args.sop_file and not args.approve),
+            interactive_review=bool(args.sop_files and not args.approve),
+            plan_file=plan_file,
         )
     except WorkflowError as error:
         print(f"error: {error}", file=sys.stderr)
@@ -70,7 +72,7 @@ def run(args):
     """Handle `awd-builder scaffold run`."""
     target = Path(args.path).resolve()
     try:
-        plan = load_plan(target / args.plan)
+        plan = load_plan(resolve_plan_file(target, args.plan))
         generator = workflow_generator(plan)
         harnesses = workflow_harnesses(plan)
         model_note = f" (generator model: {plan['model']})" if plan.get("model") else ""
@@ -118,7 +120,17 @@ def register(subparsers):
     interview.add_argument("--generator", help=f"generator CLI ({', '.join(GENERATOR_NAMES)})")
     interview.add_argument("--harnesses", help="comma-separated target harnesses")
     interview.add_argument("--model", help="generator model")
-    interview.add_argument("--sop-file", help="path to a plain-language SOP file to analyze")
+    interview.add_argument(
+        "--sop-file",
+        action="append",
+        dest="sop_files",
+        help="path to a plain-language, .docx, .pdf, or image SOP file (repeatable)",
+    )
+    interview.add_argument(
+        "--blueprint",
+        action="store_true",
+        help=f"write {BLUEPRINT_FILE} instead of {PLAN_FILE}",
+    )
     interview.add_argument("--approve", action="store_true", help="mark the reviewed SOP blueprint as approved")
     interview.add_argument("--force", action="store_true", help="overwrite an existing plan")
     interview.add_argument("--dry-run", action="store_true", help="print the generated prompt and change nothing")
@@ -126,6 +138,6 @@ def register(subparsers):
 
     run_parser = actions.add_parser("run", help="scaffold the workflow described in the plan")
     run_parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
-    run_parser.add_argument("--plan", default=PLAN_FILE, help=f"plan file, relative to the project folder (default: {PLAN_FILE})")
+    run_parser.add_argument("--plan", default=None, help=f"plan file, relative to the project folder (default: {PLAN_FILE})")
     run_parser.add_argument("--dry-run", action="store_true", help="print what would happen, including prompts, and change nothing")
     run_parser.set_defaults(func=run)
