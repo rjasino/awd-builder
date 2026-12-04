@@ -23,6 +23,7 @@ def append_trace_event(
     model: str | None = None,
     scripts_called: list[str] | tuple[str, ...] | None = None,
     gate_results: dict[str, Any] | None = None,
+    sop_step: str | None = None,
     notes: str | None = None,
     trace_file: str = TRACE_FILE,
 ) -> Path:
@@ -40,6 +41,7 @@ def append_trace_event(
         "model": model,
         "scripts_called": list(scripts_called or []),
         "gate_results": dict(gate_results or {}),
+        "sop_step": sop_step,
         "notes": notes,
     }
     path = Path(target) / trace_file

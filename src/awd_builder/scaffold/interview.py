@@ -13,6 +13,7 @@ from ..core.errors import WorkflowError
 from ..core.harnesses import normalize_harness_name
 from ..core.process import run_agent
 from ..plan.validation import validate_plan
+from .prompts import build_sop_blueprint_prompt
 
 INTERVIEW_TIMEOUT_SECONDS = 300
 
@@ -63,11 +64,30 @@ def collect_interview_answers(
     generator: str | None = None,
     harnesses: str | list[str] | None = None,
     model: str | None = None,
+    sop_file: Path | str | None = None,
+    target: Path | str | None = None,
     default_name: str = "my-workflow",
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
 ) -> dict[str, Any]:
-    """Collect workflow requirements interactively or from pre-supplied arguments."""
+    """Collect workflow requirements interactively, from arguments, or from an SOP file."""
+    sop_source_file = None
+    if sop_file is not None:
+        sop_path = Path(sop_file)
+        if not sop_path.is_file():
+            raise WorkflowError(f"SOP file not found: {sop_file}")
+        sop_text = sop_path.read_text(encoding="utf-8").strip()
+        if not sop_text:
+            raise WorkflowError(f"SOP file is empty: {sop_file}")
+        goal = goal or sop_text
+        if target is not None:
+            try:
+                sop_source_file = sop_path.resolve().relative_to(Path(target).resolve()).as_posix()
+            except ValueError:
+                sop_source_file = sop_path.name
+        else:
+            sop_source_file = sop_path.name
+
     interactive = goal is None
     if interactive:
         output_fn("Let's design your workflow. Answer in plain language; press Enter to accept defaults.\n")
@@ -159,6 +179,7 @@ def collect_interview_answers(
         "generator": resolved_generator,
         "harnesses": resolved_harnesses,
         "model": resolved_model,
+        "sop_source_file": sop_source_file,
     }
 
 
@@ -218,13 +239,104 @@ def extract_yaml_text(raw_text: str) -> str:
     return text
 
 
+def format_blueprint(plan: dict[str, Any]) -> str:
+    """Render a domain-readable summary of an SOP workflow blueprint."""
+    sop = plan.get("sop") or {}
+    lines = [
+        f"Workflow Blueprint: {plan.get('name', 'unnamed')}",
+        f"Summary: {sop.get('summary', '')}",
+        f"Trigger: {sop.get('trigger', '')}",
+    ]
+    actors = sop.get("actors") or []
+    if actors:
+        lines.append(f"Actors: {', '.join(actors)}")
+    open_questions = sop.get("open_questions") or []
+    if open_questions:
+        lines.append("Open Questions:")
+        for idx, question in enumerate(open_questions, start=1):
+            lines.append(f"  {idx}. {question}")
+    lines.append("Steps:")
+    for idx, step in enumerate(sop.get("steps") or [], start=1):
+        lines.append(f"  {idx}. [{step['id']}] {step['title']}")
+        lines.append(f"     Responsibility: {step['responsibility']}")
+        if step.get("inputs"):
+            lines.append(f"     Inputs: {', '.join(step['inputs'])}")
+        if step.get("outputs"):
+            lines.append(f"     Outputs: {', '.join(step['outputs'])}")
+        if step.get("exceptions"):
+            lines.append(f"     Exceptions: {'; '.join(step['exceptions'])}")
+        if step.get("approvals"):
+            lines.append(f"     Approvals: {'; '.join(step['approvals'])}")
+        mapping = step.get("mapping") or {}
+        pieces = [f"{k}={','.join(v)}" for k, v in mapping.items() if v]
+        mode = "agent" if step.get("agent_required", True) else "agentless"
+        lines.append(f"     Pieces ({mode}): {', '.join(pieces) if pieces else 'none'}")
+        if step.get("rationale"):
+            lines.append(f"     Rationale: {step['rationale']}")
+    return "\n".join(lines)
+
+
+def review_blueprint(
+    plan: dict[str, Any],
+    *,
+    input_fn: Callable[[str], str] = input,
+    output_fn: Callable[[str], None] = print,
+    approve: bool = False,
+) -> dict[str, Any]:
+    """Resolve open SOP questions and obtain explicit human approval of the blueprint."""
+    sop = plan.get("sop")
+    if not isinstance(sop, dict):
+        return plan
+
+    open_questions = list(sop.get("open_questions") or [])
+    if open_questions:
+        if approve:
+            raise WorkflowError(
+                "blueprint has unresolved open_questions; resolve them interactively before approving: "
+                + "; ".join(open_questions)
+            )
+        clarifications = list(sop.get("clarifications") or [])
+        remaining = []
+        output_fn("Clarifications needed before blueprint approval:")
+        for question in open_questions:
+            answer = _ask(question, input_fn=input_fn, output_fn=output_fn)
+            if answer:
+                clarifications.append({"question": question, "answer": answer})
+            else:
+                remaining.append(question)
+        sop["open_questions"] = remaining
+        if clarifications:
+            sop["clarifications"] = clarifications
+        if remaining:
+            sop["blueprint_approved"] = False
+            return plan
+
+    output_fn(format_blueprint(plan))
+    if approve:
+        sop["blueprint_approved"] = True
+        return plan
+
+    decision = _ask(
+        "Approve this blueprint for backend generation? (accept/reject)",
+        "accept",
+        input_fn=input_fn,
+        output_fn=output_fn,
+    ).lower()
+    sop["blueprint_approved"] = decision in {"y", "yes", "accept"}
+    return plan
+
+
 def run_interview(
     target: Path | str,
     *,
     answers: dict[str, Any],
     dry_run: bool = False,
     force: bool = False,
+    approve: bool = False,
+    interactive_review: bool = False,
     plan_file: str = PLAN_FILE,
+    input_fn: Callable[[str], str] = input,
+    output_fn: Callable[[str], None] = print,
 ) -> Path | None:
     """Generate and validate workflow-plan.yaml from interview answers."""
     target = Path(target)
@@ -232,7 +344,11 @@ def run_interview(
     if dest.exists() and not force and not dry_run:
         raise WorkflowError(f"{dest} already exists (use --force to overwrite)")
 
-    prompt = build_interview_prompt(answers)
+    prompt = (
+        build_sop_blueprint_prompt(answers)
+        if answers.get("sop_source_file")
+        else build_interview_prompt(answers)
+    )
     if dry_run:
         print("=== interview prompt ===")
         print(prompt)
@@ -265,6 +381,12 @@ def run_interview(
     plan["harnesses"] = answers["harnesses"]
     if answers.get("model"):
         plan["model"] = answers["model"]
+
+    if isinstance(plan.get("sop"), dict):
+        if answers.get("sop_source_file") and "source_file" not in plan["sop"]:
+            plan["sop"]["source_file"] = answers["sop_source_file"]
+        if approve or interactive_review:
+            review_blueprint(plan, input_fn=input_fn, output_fn=output_fn, approve=approve)
 
     validate_plan(plan)
     dest.parent.mkdir(parents=True, exist_ok=True)

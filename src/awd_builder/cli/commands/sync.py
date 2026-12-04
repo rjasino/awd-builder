@@ -9,6 +9,7 @@ from ...core.harnesses import resolve_active_agents_harness
 from ...plan.exclusions import workflow_harnesses, workflow_sync_exclusions
 from ...plan.loader import load_plan
 from ...scaffold.app import app_harnesses, load_app_plan
+from ...sync.capabilities import format_capability_report
 from ...sync.engine import ensure_canonical_layout, sync_workflow
 from ...sync.manifest import SYNC_MANIFEST, load_manifest, manifest_outputs
 from ...sync.outputs import build_outputs
@@ -46,9 +47,15 @@ def run(args):
                     missing = " (already missing)" if not destination.exists() and not destination.is_symlink() else ""
                     print(f"  {relative}{missing}")
             print(f"Would sync {len(outputs)} file(s) for: {', '.join(harnesses)}")
+            report = format_capability_report(harnesses, plan=plan)
+            if report:
+                print(report)
             for warning in dict.fromkeys(warnings):
                 print(f"  warning: {warning}")
             return 0
+        report = format_capability_report(harnesses, plan=plan)
+        if report:
+            print(report)
         sync_workflow(
             target,
             harnesses,

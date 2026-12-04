@@ -39,9 +39,18 @@ def run_interview_cmd(args):
             generator=args.generator,
             harnesses=args.harnesses,
             model=args.model,
+            sop_file=args.sop_file,
+            target=target,
             default_name=target.name or "my-workflow",
         )
-        dest = run_interview(target, answers=answers, dry_run=args.dry_run, force=args.force)
+        dest = run_interview(
+            target,
+            answers=answers,
+            dry_run=args.dry_run,
+            force=args.force,
+            approve=args.approve,
+            interactive_review=bool(args.sop_file and not args.approve),
+        )
     except WorkflowError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -50,6 +59,8 @@ def run_interview_cmd(args):
         print("\nDry run complete. No files were changed.")
         return 0
 
+    if args.approve:
+        print("Blueprint approved.")
     print(f"Wrote {dest}")
     print(f'Review it, then run: awd-builder scaffold run "{target}"')
     return 0
@@ -107,6 +118,8 @@ def register(subparsers):
     interview.add_argument("--generator", help=f"generator CLI ({', '.join(GENERATOR_NAMES)})")
     interview.add_argument("--harnesses", help="comma-separated target harnesses")
     interview.add_argument("--model", help="generator model")
+    interview.add_argument("--sop-file", help="path to a plain-language SOP file to analyze")
+    interview.add_argument("--approve", action="store_true", help="mark the reviewed SOP blueprint as approved")
     interview.add_argument("--force", action="store_true", help="overwrite an existing plan")
     interview.add_argument("--dry-run", action="store_true", help="print the generated prompt and change nothing")
     interview.set_defaults(func=run_interview_cmd)

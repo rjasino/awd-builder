@@ -3,6 +3,7 @@ usage: awd-builder scaffold interview [-h] [--name NAME] [--goal GOAL]
                                       [--approvals APPROVALS]
                                       [--generator GENERATOR]
                                       [--harnesses HARNESSES] [--model MODEL]
+                                      [--sop-file SOP_FILE] [--approve]
                                       [--force] [--dry-run]
                                       [path]
 
@@ -23,5 +24,7 @@ options:
   --harnesses HARNESSES
                         comma-separated target harnesses
   --model MODEL         generator model
+  --sop-file SOP_FILE   path to a plain-language SOP file to analyze
+  --approve             mark the reviewed SOP blueprint as approved
   --force               overwrite an existing plan
   --dry-run             print the generated prompt and change nothing

@@ -8,7 +8,7 @@ from typing import Any, Iterable
 
 import yaml
 
-from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS
+from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS, HARNESS_CAPABILITIES
 
 PROMPT_ONLY_GATE_HARNESSES = {"codex", "pi", "github-copilot", "cursor"}
 
@@ -94,9 +94,17 @@ def gate_enforcement_warnings(
     if not gates:
         return []
     kind = route.split("/", 1)[0]
-    if harness in PROMPT_ONLY_GATE_HARNESSES or (harness == "antigravity" and kind == "command"):
-        return [
-            f"{harness}: gate '{gate['name']}' on {route} relies on prompt-level enforcement"
-            for gate in gates
-        ]
-    return []
+    profile = HARNESS_CAPABILITIES.get(harness, {})
+    warnings = []
+    for gate in gates:
+        cap_key = "script_gates" if gate.get("kind") == "script" else "approval_gates"
+        level = profile.get(cap_key, "unsupported")
+        if level == "instruction" or (level == "partial" and kind == "command"):
+            warnings.append(
+                f"{harness}: gate '{gate['name']}' on {route} relies on prompt-level enforcement"
+            )
+        elif level == "unsupported":
+            warnings.append(
+                f"{harness}: gate '{gate['name']}' on {route} is unsupported"
+            )
+    return warnings

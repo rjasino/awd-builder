@@ -18,6 +18,7 @@ from ...core.state import save_state
 from ...plan.exclusions import workflow_harnesses, workflow_sync_exclusions
 from ...plan.loader import load_plan
 from ...scaffold.app import app_harnesses, load_app_plan
+from ...sync.capabilities import format_capability_report
 from ...sync.engine import ensure_canonical_layout, sync_workflow
 from ...sync.outputs import build_outputs
 
@@ -59,6 +60,9 @@ def run(args):
             )
             print(f"Would switch active harness to {harness}")
             print(f"Would sync {len(outputs)} file(s) for: {', '.join(harnesses)}")
+            report = format_capability_report(harnesses, plan=plan)
+            if report:
+                print(report)
             for warning in dict.fromkeys(warnings):
                 print(f"  warning: {warning}")
             return 0
@@ -78,6 +82,9 @@ def run(args):
             else resolve_active_agents_harness(target, harnesses, plan)
         )
         print(f"Switched active harness to {harness}")
+        report = format_capability_report(harnesses, plan=plan)
+        if report:
+            print(report)
         sync_workflow(
             target,
             harnesses,

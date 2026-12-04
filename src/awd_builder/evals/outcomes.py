@@ -13,8 +13,11 @@ from ..core.errors import WorkflowError
 from ..core.fs import load_yaml
 from ..core.process import run_agent
 from ..scaffold.scripts import run_script_with_schema
+from .report import summarize_outcome_sop_coverage
 
 OUTCOME_CASE_KINDS = ("script", "gate", "outcome")
+OUTCOME_CASE_TYPES = ("normal", "edge", "negative")
+OUTCOME_GATE_ACTIONS = ("allow", "block", "escalate", "pause")
 
 
 def load_outcome_cases(path: Path | str) -> list[dict[str, Any]]:
@@ -44,6 +47,23 @@ def load_outcome_cases(path: Path | str) -> list[dict[str, Any]]:
             raise WorkflowError(f"gate case '{case_id}' requires 'gate'")
         if kind == "outcome" and not raw.get("prompt"):
             raise WorkflowError(f"outcome case '{case_id}' requires 'prompt'")
+        case_type = raw.get("case_type", "normal")
+        if case_type not in OUTCOME_CASE_TYPES:
+            raise WorkflowError(
+                f"outcome case '{case_id}' case_type must be one of: {', '.join(OUTCOME_CASE_TYPES)}"
+            )
+        if raw.get("sop_step") is not None and (
+            not isinstance(raw["sop_step"], str) or not raw["sop_step"].strip()
+        ):
+            raise WorkflowError(f"outcome case '{case_id}' 'sop_step' must be a non-empty string")
+        if raw.get("expected_escalation") is not None and not isinstance(raw["expected_escalation"], bool):
+            raise WorkflowError(f"outcome case '{case_id}' 'expected_escalation' must be a boolean")
+        expected_gate_action = raw.get("expected_gate_action")
+        if expected_gate_action is not None and expected_gate_action not in OUTCOME_GATE_ACTIONS:
+            raise WorkflowError(
+                f"outcome case '{case_id}' expected_gate_action must be one of: "
+                f"{', '.join(OUTCOME_GATE_ACTIONS)}"
+            )
         cases.append(raw)
     return cases
 
@@ -167,9 +187,20 @@ def execute_outcome_cases(
     results = []
     for case in cases:
         kind = case["kind"]
+        case_type = case.get("case_type", "normal")
+        sop_step = case.get("sop_step")
         if dry_run:
             print(f"  [outcome:{kind}] {case['id']} (dry run)")
-            results.append({"id": case["id"], "kind": kind, "passed": True, "reason": "dry run"})
+            results.append(
+                {
+                    "id": case["id"],
+                    "kind": kind,
+                    "case_type": case_type,
+                    "sop_step": sop_step,
+                    "passed": True,
+                    "reason": "dry run",
+                }
+            )
             continue
 
         if kind == "script":
@@ -182,7 +213,18 @@ def execute_outcome_cases(
         status = "PASS" if passed else "FAIL"
         detail = f" ({reason})" if reason else ""
         print(f"  [{status}] {case['id']} [{kind}]{detail}")
-        results.append({"id": case["id"], "kind": kind, "passed": passed, "reason": reason})
+        results.append(
+            {
+                "id": case["id"],
+                "kind": kind,
+                "case_type": case_type,
+                "sop_step": sop_step,
+                "expected_escalation": case.get("expected_escalation"),
+                "expected_gate_action": case.get("expected_gate_action"),
+                "passed": passed,
+                "reason": reason,
+            }
+        )
     return results
 
 
@@ -197,6 +239,7 @@ def save_outcome_report(path: Path | str, results: list[dict[str, Any]]) -> Path
         "total": len(results),
         "passed": passed,
         "failed": len(results) - passed,
+        "sop_coverage": summarize_outcome_sop_coverage(results),
         "results": results,
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

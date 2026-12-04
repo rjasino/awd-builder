@@ -16,14 +16,22 @@ from ..core.errors import WorkflowError
 from ..core.harnesses import resolve_active_agents_harness
 from ..core.process import find_executable, run_agent, run_checked
 from ..plan.exclusions import (
+    component_sop_steps,
     components,
     is_route_excluded,
     workflow_external_skills,
     workflow_generator,
     workflow_harnesses,
+    workflow_sop,
     workflow_sync_exclusions,
 )
 from ..sync.engine import sync_workflow
+from .manifest import (
+    check_canonical_status,
+    load_canonical_manifest,
+    record_canonical_file,
+    save_canonical_manifest,
+)
 from .memory import copy_missing_files, install_memory_files
 from .prompts import build_prompt, print_step
 from .scripts import scaffold_scripts_and_gates
@@ -34,6 +42,13 @@ AGENT_TIMEOUT = 900
 
 def scaffold(plan, target, dry_run):
     """Scaffold canonical workflow directories, skills, components, and sync harnesses."""
+    sop = workflow_sop(plan)
+    if sop is not None and not dry_run and not sop.get("blueprint_approved", False):
+        raise WorkflowError(
+            "SOP blueprint must be reviewed and approved (sop.blueprint_approved: true) "
+            "before generating backend components"
+        )
+
     generator = workflow_generator(plan)
     tool = TOOLS[generator]
     harnesses = workflow_harnesses(plan)
@@ -105,15 +120,21 @@ def scaffold(plan, target, dry_run):
 
     print_step("Agents, skills and commands")
     default_model = plan.get("model")
+    canonical_manifest = load_canonical_manifest(target)
     failures = []
     for kind, item in components(plan):
         name = str(item["name"])
         agent_model = item.get("model") if kind == "agent" else None
         prompt, rel_path = build_prompt(kind, item, generator, agent_model)
         component_path = target / rel_path
+        sop_steps = component_sop_steps(item)
         if component_path.exists():
-            action = "would keep" if dry_run else "kept"
-            print(f"  [{kind}] {name} -> {rel_path} ({action} existing file)")
+            status = check_canonical_status(target, canonical_manifest, rel_path)
+            if status == "customized":
+                print(f"  [{kind}] {name} -> {rel_path} (customized: protected, manual edits preserved)")
+            else:
+                action = "would keep" if dry_run else "kept"
+                print(f"  [{kind}] {name} -> {rel_path} ({action} existing file)")
             continue
         if dry_run:
             print(f"  [{kind}] {name} -> {rel_path}")
@@ -127,12 +148,22 @@ def scaffold(plan, target, dry_run):
             generator, prompt, target, write=True, timeout=AGENT_TIMEOUT, model=default_model
         )
         if code == 0 and (target / rel_path).is_file():
+            record_canonical_file(
+                canonical_manifest,
+                rel_path,
+                (target / rel_path).read_bytes(),
+                origin="generated",
+                sop_steps=sop_steps,
+            )
             print("    ok")
         else:
             output = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
             reason = output[-300:] or f"exit code {code}, file not written"
             print(f"    FAILED: {reason}")
             failures.append(f"{kind}/{name}")
+
+    if not dry_run and canonical_manifest.get("files"):
+        save_canonical_manifest(target, canonical_manifest)
 
     if failures:
         raise WorkflowError(f"these components failed: {', '.join(failures)}")
