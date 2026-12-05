@@ -31,8 +31,11 @@ from .exclusions import (
 )
 
 
-def validate_plan(plan):
-    """Validate a parsed workflow plan dictionary, raising WorkflowError on invalid fields."""
+_BLUEPRINT_FORBIDDEN_KEYS = ("agents", "skills", "commands", "scripts", "gates")
+
+
+def _validate_metadata(plan: dict[str, Any]) -> tuple[list[str], str]:
+    """Validate common workflow metadata and return (harnesses, generator)."""
     if not isinstance(plan, dict):
         raise WorkflowError("the plan must be a YAML mapping")
     if not plan.get("name"):
@@ -52,14 +55,35 @@ def validate_plan(plan):
             raise WorkflowError(
                 f"'default_harness' must be one of the plan's harnesses: {', '.join(harnesses)}"
             )
-    workflow_eval_exclusions(plan)
-    workflow_sync_exclusions(plan)
-    workflow_external_skills(plan)
     if plan.get("model") is not None:
         if generator == "opencode":
             check_opencode_model(plan["model"], "'model'")
         else:
             check_model(plan["model"], "'model'")
+    return harnesses, generator
+
+
+def validate_blueprint(blueprint: dict[str, Any]) -> None:
+    """Validate a parsed SOP blueprint (blueprint.yaml), forbidding component definitions."""
+    _validate_metadata(blueprint)
+    for key in _BLUEPRINT_FORBIDDEN_KEYS:
+        if key in blueprint and blueprint[key] is not None:
+            raise WorkflowError(
+                f"blueprint.yaml must not contain '{key}'; component definitions belong in workflow-plan.yaml"
+            )
+    if blueprint.get("sop") is None:
+        raise WorkflowError("blueprint.yaml requires an 'sop' mapping")
+    check_sop(blueprint["sop"], allow_mapping=False)
+
+
+def validate_plan(plan):
+    """Validate a parsed workflow plan dictionary, raising WorkflowError on invalid fields."""
+    harnesses, _ = _validate_metadata(plan)
+    if plan.get("blueprint") is not None:
+        _check_safe_relative_file(plan["blueprint"], "blueprint")
+    workflow_eval_exclusions(plan)
+    workflow_sync_exclusions(plan)
+    workflow_external_skills(plan)
 
     check_folders(plan.get("folders") or [])
 
@@ -237,8 +261,23 @@ def _check_string_list(value: Any, field: str) -> None:
         raise WorkflowError(f"'{field}' must be a list of non-empty strings")
 
 
-def check_sop(sop: dict[str, Any] | None) -> set[str]:
-    """Validate the optional 'sop' section of workflow-plan.yaml and return step IDs."""
+def check_sop_clarifications(clarifications: Any) -> None:
+    """Validate optional 'sop.clarifications' entries as {question, answer} mappings."""
+    if clarifications is None:
+        return
+    if not isinstance(clarifications, list):
+        raise WorkflowError("'sop.clarifications' must be a list")
+    for idx, entry in enumerate(clarifications):
+        if not isinstance(entry, dict):
+            raise WorkflowError(f"sop.clarifications[{idx}] must be a mapping")
+        for key in ("question", "answer"):
+            val = entry.get(key)
+            if not isinstance(val, str) or not val.strip():
+                raise WorkflowError(f"sop.clarifications[{idx}].{key} must be a non-empty string")
+
+
+def check_sop(sop: dict[str, Any] | None, *, allow_mapping: bool = True) -> set[str]:
+    """Validate the 'sop' section of blueprint.yaml (or legacy workflow-plan.yaml) and return step IDs."""
     if sop is None:
         return set()
     if not isinstance(sop, dict):
@@ -252,6 +291,7 @@ def check_sop(sop: dict[str, Any] | None) -> set[str]:
     if sop.get("source_file") is not None:
         _check_safe_relative_file(sop["source_file"], "sop.source_file")
     check_sop_sources(sop.get("sources"))
+    check_sop_clarifications(sop.get("clarifications"))
     open_questions = sop.get("open_questions") or []
     if open_questions:
         _check_string_list(open_questions, "sop.open_questions")
@@ -288,6 +328,11 @@ def check_sop(sop: dict[str, Any] | None) -> set[str]:
             raise WorkflowError(f"SOP step '{step_id}' 'rationale' must be a string")
         mapping = step.get("mapping")
         if mapping is not None:
+            if not allow_mapping:
+                raise WorkflowError(
+                    f"SOP step '{step_id}' must not include 'mapping' in blueprint.yaml; "
+                    "component mappings belong in workflow-plan.yaml"
+                )
             if not isinstance(mapping, dict):
                 raise WorkflowError(f"SOP step '{step_id}' 'mapping' must be a mapping")
             unsupported = sorted(set(mapping) - set(_SOP_MAPPING_KEYS))

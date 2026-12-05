@@ -4,7 +4,7 @@ import unittest
 
 from awd_builder.core.errors import WorkflowError
 from awd_builder.plan.exclusions import component_sop_steps, workflow_sop
-from awd_builder.plan.validation import validate_plan
+from awd_builder.plan.validation import validate_blueprint, validate_plan
 
 
 def _base_plan():
@@ -48,6 +48,75 @@ def _valid_sop():
 
 
 class SopValidationTests(unittest.TestCase):
+    def test_validate_blueprint_requires_sop_and_forbids_components(self):
+        bp = {
+            "name": "refund-triage",
+            "generator": "claude-code",
+            "harnesses": ["claude-code"],
+            "sop": {
+                "summary": "Triage incoming customer refund requests against policy.",
+                "trigger": "Customer submits a refund request.",
+                "actors": ["Support Specialist"],
+                "blueprint_approved": True,
+                "open_questions": [],
+                "clarifications": [
+                    {"question": "Refund window?", "answer": "30 days"}
+                ],
+                "steps": [
+                    {
+                        "id": "verify-eligibility",
+                        "title": "Verify Eligibility",
+                        "responsibility": "Check order age.",
+                    }
+                ],
+            },
+        }
+        validate_blueprint(bp)
+
+        no_sop = {
+            "name": "refund-triage",
+            "generator": "claude-code",
+            "harnesses": ["claude-code"],
+        }
+        with self.assertRaises(WorkflowError):
+            validate_blueprint(no_sop)
+
+        for forbidden_key in ("agents", "skills", "commands", "scripts", "gates"):
+            with self.subTest(forbidden=forbidden_key):
+                bad_bp = dict(bp)
+                bad_bp[forbidden_key] = []
+                with self.assertRaises(WorkflowError):
+                    validate_blueprint(bad_bp)
+
+        bad_step_bp = {
+            **bp,
+            "sop": {
+                **bp["sop"],
+                "steps": [
+                    {
+                        "id": "verify-eligibility",
+                        "title": "Verify Eligibility",
+                        "responsibility": "Check order age.",
+                        "mapping": {"scripts": ["check-refund-window"]},
+                    }
+                ],
+            },
+        }
+        with self.assertRaises(WorkflowError):
+            validate_blueprint(bad_step_bp)
+
+    def test_validate_plan_accepts_blueprint_provenance_and_clarifications(self):
+        plan = _base_plan()
+        plan["blueprint"] = "blueprint.yaml"
+        plan["agents"] = [
+            {
+                "name": "refund-reviewer",
+                "description": "Reviews refunds.",
+                "sop_steps": ["verify-eligibility"],
+            }
+        ]
+        validate_plan(plan)
+
     def test_legacy_component_only_plan_remains_valid(self):
         plan = _base_plan()
         validate_plan(plan)

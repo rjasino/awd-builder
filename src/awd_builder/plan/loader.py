@@ -1,25 +1,47 @@
-"""Load and validate workflow plans."""
+"""Load and validate workflow plans and SOP blueprints."""
+
+from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from ..core.constants import BLUEPRINT_FILE, PLAN_FILE
+from ..core.errors import WorkflowError
 from ..core.fs import load_yaml
-from .validation import validate_plan
+from .validation import validate_blueprint, validate_plan
 
 
-def resolve_plan_file(target, plan_arg=None):
-    """Resolve the workflow plan file, preferring blueprint.yaml over workflow-plan.yaml."""
+def resolve_plan_file(target: Path | str, plan_arg: str | None = None) -> Path:
+    """Resolve the workflow plan file, defaulting to workflow-plan.yaml."""
     target = Path(target)
     if plan_arg:
         return target / plan_arg
-    blueprint = target / BLUEPRINT_FILE
-    if blueprint.is_file():
-        return blueprint
     return target / PLAN_FILE
 
 
-def load_plan(path):
+def resolve_blueprint_file(target: Path | str, blueprint_arg: str | None = None) -> Path:
+    """Resolve the SOP blueprint file, defaulting to blueprint.yaml."""
+    target = Path(target)
+    if blueprint_arg:
+        return target / blueprint_arg
+    return target / BLUEPRINT_FILE
+
+
+def load_plan(path: Path | str) -> dict[str, Any]:
     """Load and validate a workflow plan YAML file."""
-    plan = load_yaml(path)
+    plan_path = Path(path)
+    if not plan_path.is_file() and plan_path.name == PLAN_FILE and (plan_path.parent / BLUEPRINT_FILE).is_file():
+        raise WorkflowError(
+            f"{PLAN_FILE} not found in {plan_path.parent}; "
+            f"run `awd-builder scaffold init` to generate it from {BLUEPRINT_FILE}"
+        )
+    plan = load_yaml(plan_path)
     validate_plan(plan)
     return plan
+
+
+def load_blueprint(path: Path | str) -> dict[str, Any]:
+    """Load and validate an SOP blueprint YAML file."""
+    blueprint = load_yaml(path)
+    validate_blueprint(blueprint)
+    return blueprint

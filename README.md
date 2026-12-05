@@ -51,23 +51,21 @@ pipx upgrade awd-builder
 
 ## Quick start
 
-1. **Create a workflow plan** in your project folder (defaults to the current directory):
+1. **Extract an SOP blueprint or start from a template** in your project folder (defaults to the current directory):
+
+   ```bash
+   awd-builder scaffold interview --sop-file docs/sop.pdf --sop-file docs/flow.png
+   ```
+
+   This writes a domain-only `blueprint.yaml` (leaving your SOP files strictly read-only). Answer any `open_questions` during interactive review (stored in `blueprint.yaml` under `sop.clarifications`), set `sop.blueprint_approved: true` (or pass `--approve`), and run `awd-builder blueprint sync` whenever your SOP documents change.
+
+   Next, synthesize `workflow-plan.yaml` from the approved blueprint (or start directly from a `--template` preset: `general`, `operations`, `research`, or `software` when no `blueprint.yaml` exists):
 
    ```bash
    awd-builder scaffold init
    ```
 
-   Or answer plain-language questions (or pass `--sop-file <path>`, repeatable for `.md`, `.txt`, `.docx`, `.pdf`, or images) to let `awd-builder` analyze an SOP, ask about missing policies, and present a reviewable blueprint before generating components:
-
-   ```bash
-   awd-builder scaffold interview --sop-file docs/sop.pdf --sop-file docs/flow.png --blueprint
-   ```
-
-   Review the blueprint in `blueprint.yaml` (or `workflow-plan.yaml`), answer any open questions (persisted back to Layer 1 without mutating binary SOPs), and run `awd-builder blueprint sync` whenever your SOP documents change. Set `sop.blueprint_approved: true` (or pass `--approve`) before running `awd-builder scaffold run`.
-
-   You can also start from a domain preset with `--template`: `general` (default), `operations`, `research`, or `software`.
-
-   Open `workflow-plan.yaml`, set `generator` (the CLI that authors your files), list your target `harnesses`, and describe the `agents`, `skills`, and `commands` you want. Manual component authoring remains fully supported without an `sop:` section.
+   Open `workflow-plan.yaml`, set `generator` (the CLI that authors your files), list your target `harnesses`, and review the generated `agents`, `skills`, and `commands`. Manual component authoring remains fully supported without a `blueprint.yaml`.
 
 2. **Preview, then scaffold**:
 
@@ -377,8 +375,9 @@ gates:
 
 | Command                                                      | Purpose                                                                                                     |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `awd-builder scaffold init [p]`                              | Write a `workflow-plan.yaml` template into a project (`--template general\|operations\|research\|software`) |
-| `awd-builder scaffold interview [p]`                         | Answer plain-language questions to generate a validated `workflow-plan.yaml`                                |
+| `awd-builder scaffold interview [p]`                         | Extract an SOP blueprint (`blueprint.yaml`) from Q&A or read-only `--sop-file` sources                      |
+| `awd-builder blueprint sync [p]`                             | Detect SOP source drift and reconcile `blueprint.yaml` without modifying SOP files or `workflow-plan.yaml` |
+| `awd-builder scaffold init [p]`                              | Synthesize `workflow-plan.yaml` from `blueprint.yaml`, or write a starter `--template` preset               |
 | `awd-builder scaffold run [p]`                               | Generate missing canonical files and sync selected harnesses                                                |
 | `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Update one canonical file from Markdown instructions, then sync                                             |
 | `awd-builder sync [p]`                                       | Sync `.awd-builder/canonical/` components to selected harnesses                                             |

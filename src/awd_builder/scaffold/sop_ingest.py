@@ -151,56 +151,10 @@ def persist_clarifications(
     sources: list[dict[str, str]],
     clarifications: list[dict[str, str]],
 ) -> list[dict[str, str]]:
-    """Persist resolved clarifications to Layer 1 without mutating binary SOPs."""
+    """Keep Layer 1 SOP sources strictly read-only; clarifications are stored in blueprint.yaml."""
     if not clarifications or not sources:
         return list(sources)
-
     root = Path(target)
-    updated = [dict(entry) for entry in sources]
-    for entry in updated:
+    for entry in sources:
         _safe_source_destination(root, entry.get("path"))
-    text_entry = next((e for e in updated if e.get("kind") == "text"), None)
-
-    qa_lines = ["", "## Clarifications", ""]
-    for item in clarifications:
-        qa_lines.append(f"- **Q:** {item['question']}")
-        qa_lines.append(f"  **A:** {item['answer']}")
-    block = "\n".join(qa_lines) + "\n"
-
-    if text_entry is not None:
-        dest = _safe_source_destination(root, text_entry["path"])
-        existing = dest.read_text(encoding="utf-8") if dest.is_file() else ""
-        if "## Clarifications" in existing:
-            qa_only = "\n".join(qa_lines[3:]) + "\n"
-            new_text = existing.rstrip() + "\n" + qa_only
-        else:
-            new_text = existing.rstrip() + "\n" + block
-        dest.write_text(new_text, encoding="utf-8")
-        text_entry["sha256"] = hashlib.sha256(dest.read_bytes()).hexdigest()
-        return updated
-
-    # Binary primary SOP (.docx, .pdf, image): write to companion .clarifications.md.
-    existing_comp = next((e for e in updated if e.get("kind") == "clarifications"), None)
-    if existing_comp is not None:
-        comp_rel = existing_comp["path"]
-        dest = _safe_source_destination(root, comp_rel)
-    else:
-        primary_path = Path(updated[0]["path"])
-        comp_path = primary_path.with_name(f"{primary_path.stem}.clarifications.md")
-        comp_rel = comp_path.as_posix()
-        dest = _safe_source_destination(root, comp_rel)
-
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.is_file():
-        existing = dest.read_text(encoding="utf-8")
-        qa_only = "\n".join(qa_lines[3:]) + "\n"
-        dest.write_text(existing.rstrip() + "\n" + qa_only, encoding="utf-8")
-    else:
-        dest.write_text(f"# SOP Clarifications\n{block}", encoding="utf-8")
-
-    sha = hashlib.sha256(dest.read_bytes()).hexdigest()
-    if existing_comp is not None:
-        existing_comp["sha256"] = sha
-    else:
-        updated.append({"path": comp_rel, "sha256": sha, "kind": "clarifications"})
-    return updated
+    return [dict(entry) for entry in sources]

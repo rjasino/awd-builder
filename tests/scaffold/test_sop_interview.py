@@ -39,7 +39,6 @@ def _sample_sop_plan(open_questions=None):
                     "exceptions": ["Missing order_id -> request from customer."],
                     "approvals": [],
                     "agent_required": False,
-                    "mapping": {"scripts": ["check-refund-window"]},
                     "rationale": "Deterministic date check.",
                 },
                 {
@@ -50,34 +49,10 @@ def _sample_sop_plan(open_questions=None):
                     "outputs": ["payout_decision"],
                     "approvals": ["Finance Approver must confirm before payout."],
                     "agent_required": True,
-                    "mapping": {"agents": ["refund-reviewer"], "gates": ["require-finance-approval"]},
                     "rationale": "Requires judgment and explicit human sign-off.",
                 },
             ],
         },
-        "agents": [
-            {
-                "name": "refund-reviewer",
-                "description": "Reviews refund edge cases.",
-                "sop_steps": ["approve-payout"],
-            }
-        ],
-        "scripts": [
-            {
-                "name": "check-refund-window",
-                "description": "Check 30-day window.",
-                "runtime": "python",
-                "sop_steps": ["verify-eligibility"],
-            }
-        ],
-        "gates": [
-            {
-                "name": "require-finance-approval",
-                "kind": "approval",
-                "applies_to": ["agent/refund-reviewer"],
-                "sop_steps": ["approve-payout"],
-            }
-        ],
     }
 
 
@@ -105,15 +80,14 @@ class SopInterviewTests(unittest.TestCase):
         self.assertIn("open_questions", prompt)
         self.assertIn("MUST NOT invent", prompt)
         self.assertIn("rationale", prompt)
-        self.assertIn("agents:\n  - name:", prompt)
-        self.assertIn("description:", prompt)
+        self.assertIn("sop:", prompt)
+        self.assertNotIn("agents:\n  - name:", prompt)
 
-    def test_format_blueprint_shows_steps_mappings_and_rationales(self):
+    def test_format_blueprint_shows_steps_and_rationales(self):
         plan = _sample_sop_plan()
         rendered = format_blueprint(plan)
         self.assertIn("verify-eligibility", rendered)
         self.assertIn("Deterministic date check.", rendered)
-        self.assertIn("check-refund-window", rendered)
         self.assertIn("Finance Approver must confirm before payout.", rendered)
 
     def test_review_blueprint_asks_open_questions_before_approval(self):
@@ -147,7 +121,7 @@ class SopInterviewTests(unittest.TestCase):
             with patch("awd_builder.scaffold.interview.run_agent", return_value=(0, plan_yaml, "")):
                 dest = run_interview(root, answers=answers, approve=True)
 
-            self.assertIsNotNone(dest)
+            self.assertEqual(dest, root / "blueprint.yaml")
             saved = yaml.safe_load(dest.read_text(encoding="utf-8"))
             self.assertTrue(saved["sop"]["blueprint_approved"])
             self.assertFalse((root / ".awd-builder" / "canonical").exists())

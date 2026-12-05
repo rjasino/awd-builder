@@ -1,4 +1,4 @@
-"""Guided domain-expert interview to generate a validated workflow-plan.yaml."""
+"""Guided domain-expert interview to generate a validated blueprint.yaml."""
 
 from __future__ import annotations
 
@@ -9,21 +9,17 @@ from typing import Any, Callable
 import yaml
 
 from ..core.constants import (
+    BLUEPRINT_FILE,
     GENERATOR_NAMES,
     NAME_PATTERN,
-    PLAN_FILE,
     WORKFLOW_HARNESS_NAMES,
 )
 from ..core.errors import WorkflowError
 from ..core.harnesses import normalize_harness_name
 from ..core.process import run_agent
-from ..plan.validation import check_sop_sources, validate_plan
+from ..plan.validation import validate_blueprint
 from .prompts import build_sop_blueprint_prompt
-from .sop_ingest import (
-    check_multimodal_support,
-    ingest_sop_files,
-    persist_clarifications,
-)
+from .sop_ingest import check_multimodal_support, ingest_sop_files
 
 INTERVIEW_TIMEOUT_SECONDS = 300
 
@@ -221,11 +217,11 @@ def collect_interview_answers(
 
 
 def build_interview_prompt(answers: dict[str, Any]) -> str:
-    """Build the generator prompt that turns interview answers into workflow-plan.yaml."""
+    """Build the generator prompt that turns interview answers into blueprint.yaml."""
     model_line = f"model: {answers['model']}\n" if answers.get("model") else ""
     harnesses_yaml = "\n".join(f"  - {h}" for h in answers["harnesses"])
     return (
-        "Design a domain-appropriate `workflow-plan.yaml` from this user interview.\n"
+        "Design a domain-appropriate `blueprint.yaml` SOP blueprint from this user interview.\n"
         "Output ONLY valid YAML (no prose before or after, no markdown fences).\n\n"
         "Interview summary:\n"
         f"- Workflow name: {answers['name']}\n"
@@ -234,36 +230,28 @@ def build_interview_prompt(answers: dict[str, Any]) -> str:
         f"- Fixed rules that must never vary: {answers['rules']}\n"
         f"- Human approval checkpoints: {answers['approvals']}\n\n"
         "Design principles:\n"
-        "- Tailor all folders, agents, skills, and commands to the user's actual domain (avoid software jargon unless the goal is software).\n"
-        "- Separate judgment (agents/skills) from fixed rules and approvals (encode fixed rules and approval checkpoints explicitly in checklists and agent instructions).\n"
-        "- Every component `name` must be kebab-case and unique across agents, skills, and commands.\n"
-        "- Do NOT use reserved names `workflow-memory` or `memory`.\n"
-        "- Include `$ARGUMENTS` in command `instructions` where user input is passed.\n\n"
+        "- Remain domain-agnostic; avoid software jargon unless the goal is software.\n"
+        "- Capture process steps, fixed rules, approvals, and open questions under `sop:`.\n"
+        "- Do NOT include `agents`, `skills`, `commands`, `scripts`, or `gates` in `blueprint.yaml`.\n\n"
         "Required top-level YAML structure:\n"
         f"name: {answers['name']}\n"
         f"generator: {answers['generator']}\n"
         "harnesses:\n"
         f"{harnesses_yaml}\n"
         f"{model_line}"
-        "folders:\n"
-        "  - docs\n"
-        "  - inputs\n"
-        "  - outputs\n"
-        "agents:\n"
-        "  - name: <kebab-case>\n"
-        "    description: <when to route to this agent>\n"
-        "    instructions: |\n"
-        "      <clear step-by-step instructions>\n"
-        "skills:\n"
-        "  - name: <kebab-case>\n"
-        "    description: <specific trigger description>\n"
-        "    instructions: |\n"
-        "      <reusable checklist or procedure>\n"
-        "commands:\n"
-        "  - name: <kebab-case>\n"
-        "    description: <short command description>\n"
-        "    instructions: |\n"
-        "      <command instructions using $ARGUMENTS>\n"
+        "sop:\n"
+        "  summary: <plain-language summary>\n"
+        "  trigger: <who or what starts the process>\n"
+        "  actors: [<domain role>]\n"
+        "  blueprint_approved: false\n"
+        "  open_questions: [<targeted clarification question if policy is missing>]\n"
+        "  steps:\n"
+        "    - id: <kebab-case-step-id>\n"
+        "      title: <readable step title>\n"
+        "      responsibility: <what this step does>\n"
+        "      rules: [<invariant rule>]\n"
+        "      approvals: [<human checkpoint>]\n"
+        "      agent_required: true\n"
     )
 
 
@@ -346,18 +334,7 @@ def review_blueprint(
                 remaining.append(question)
         sop["open_questions"] = remaining
         if clarifications:
-            if (
-                target is not None
-                and isinstance(sop.get("sources"), list)
-                and sop["sources"]
-            ):
-                check_sop_sources(sop["sources"])
-                sop["sources"] = persist_clarifications(
-                    target, sop["sources"], clarifications
-                )
-            else:
-                existing_clar = list(sop.get("clarifications") or [])
-                sop["clarifications"] = existing_clar + clarifications
+            sop["clarifications"] = clarifications
         if remaining:
             sop["blueprint_approved"] = False
             return plan
@@ -385,11 +362,11 @@ def run_interview(
     force: bool = False,
     approve: bool = False,
     interactive_review: bool = False,
-    plan_file: str = PLAN_FILE,
+    plan_file: str = BLUEPRINT_FILE,
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
 ) -> Path | None:
-    """Generate and validate workflow-plan.yaml from interview answers."""
+    """Generate and validate blueprint.yaml from interview answers."""
     target = Path(target)
     dest = target / plan_file
     if dest.exists() and not force and not dry_run:
@@ -450,13 +427,13 @@ def run_interview(
         if (approve or interactive_review) and plan["sop"].get("open_questions"):
             plan["sop"]["blueprint_approved"] = False
 
-    validate_plan(plan)
+    validate_blueprint(plan)
 
     if isinstance(plan.get("sop"), dict) and (approve or interactive_review):
         review_blueprint(
             plan, input_fn=input_fn, output_fn=output_fn, approve=approve, target=target
         )
-        validate_plan(plan)
+        validate_blueprint(plan)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(
         yaml.safe_dump(plan, sort_keys=False, allow_unicode=True), encoding="utf-8"

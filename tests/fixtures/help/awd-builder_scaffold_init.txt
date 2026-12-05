@@ -1,6 +1,6 @@
-usage: awd-builder scaffold init [-h]
+usage: awd-builder scaffold init [-h] [--from-blueprint FROM_BLUEPRINT]
                                  [--template {general,operations,research,software}]
-                                 [--force]
+                                 [--approve] [--force] [--dry-run]
                                  [path]
 
 positional arguments:
@@ -8,6 +8,12 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
+  --from-blueprint FROM_BLUEPRINT
+                        path to SOP blueprint file relative to project folder
+                        (default: blueprint.yaml if present)
   --template {general,operations,research,software}
-                        starter template preset (default: general)
+                        starter template preset when no blueprint exists
+                        (default: general)
+  --approve             approve blueprint if no open_questions remain
   --force               overwrite an existing plan
+  --dry-run             print the synthesis prompt and change nothing

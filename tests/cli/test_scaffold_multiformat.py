@@ -35,18 +35,10 @@ class ScaffoldMultiformatCliTests(unittest.TestCase):
                             "id": "shortlist",
                             "title": "Shortlist",
                             "responsibility": "Screen applicants.",
-                            "mapping": {"agents": ["screener"]},
                             "rationale": "Needs judgment.",
                         }
                     ],
                 },
-                "agents": [
-                    {
-                        "name": "screener",
-                        "description": "Screen candidates.",
-                        "sop_steps": ["shortlist"],
-                    }
-                ],
             }
 
             stdout = io.StringIO()

@@ -87,8 +87,8 @@ def build_sop_blueprint_prompt(answers):
             f"{refs_lines}\n"
         )
     return (
-        "Analyze the following Standard Operating Procedure (SOP) and propose a readable `workflow-plan.yaml` "
-        "blueprint.\n"
+        "Analyze the following Standard Operating Procedure (SOP) and propose a readable `blueprint.yaml` "
+        "SOP blueprint.\n"
         "Output ONLY valid YAML (no prose before or after, no markdown fences).\n\n"
         "SOP brief:\n"
         f"- Workflow name: {answers['name']}\n"
@@ -102,13 +102,10 @@ def build_sop_blueprint_prompt(answers):
         "- You MUST NOT invent policy, thresholds, approval authority, or evidence requirements.\n"
         "- Put any missing, conflicting, or ambiguous policy questions into `sop.open_questions`.\n"
         "- Set `sop.blueprint_approved: false` so the domain expert reviews the blueprint first.\n"
-        "- Map each SOP step to only the workflow pieces it actually needs (`commands`, `agents`, `skills`, "
-        "`scripts`, `gates`, `evals`). Set `agent_required: false` for purely deterministic or human-only steps.\n"
-        "- Include a short `rationale` on each step explaining why the proposed pieces fit the SOP need.\n"
-        "- Link every generated component, script, and gate back to its source step ID(s) via `sop_steps`.\n"
-        "- Every entry in top-level `agents`, `skills`, `commands`, and `scripts` MUST be a mapping with "
-        "`name` (kebab-case, unique across `agents`/`skills`/`commands`) and a non-empty `description` "
-        "(unlike `sop.steps[].mapping`, which lists only name strings). Define every name referenced in `mapping`.\n\n"
+        "- Extract only the domain process under `sop:` (`summary`, `trigger`, `actors`, `steps`, `open_questions`).\n"
+        "- Set `agent_required: false` on purely deterministic or human-only steps, and include a short `rationale` on each step.\n"
+        "- Do NOT include `agents`, `skills`, `commands`, `scripts`, `gates`, or `sop.steps[].mapping` in `blueprint.yaml`; "
+        "component architecture is synthesized later by `awd-builder scaffold init`.\n\n"
         "Required top-level YAML structure:\n"
         f"name: {answers['name']}\n"
         f"generator: {answers['generator']}\n"
@@ -131,13 +128,66 @@ def build_sop_blueprint_prompt(answers):
         "      exceptions: [<exception or missing-info path>]\n"
         "      approvals: [<human checkpoint>]\n"
         "      agent_required: true\n"
-        "      mapping:\n"
-        "        agents: [<agent-name>]\n"
-        "        skills: [<skill-name>]\n"
-        "        commands: [<command-name>]\n"
-        "        scripts: [<script-name>]\n"
-        "        gates: [<gate-name>]\n"
-        "      rationale: <short reason for the mapping>\n"
+        "      rationale: <short reason why agentic judgment is or is not needed>\n"
+    )
+
+
+def build_blueprint_update_prompt(current_yaml, ingested):
+    """Build a prompt to reconcile an existing SOP blueprint (blueprint.yaml) with updated SOP sources."""
+    binary_refs = ingested.get("binary_refs") or []
+    binary_section = ""
+    if binary_refs:
+        refs_lines = "\n".join(f"- {ref['path']} ({ref['kind']})" for ref in binary_refs)
+        binary_section = f"\nVisual/binary SOP files to inspect:\n{refs_lines}\n"
+    return (
+        "Update the existing `blueprint.yaml` SOP blueprint to reflect the current Layer 1 SOP sources.\n"
+        "Output ONLY valid YAML (no prose before or after, no markdown fences).\n\n"
+        "Reconciliation rules:\n"
+        "- Update ONLY the `sop:` section (`summary`, `trigger`, `actors`, `steps`, `open_questions`, `clarifications`).\n"
+        "- Preserve existing `sop.steps[].id` values where still valid.\n"
+        "- Do NOT add `agents`, `skills`, `commands`, `scripts`, `gates`, or `sop.steps[].mapping` to `blueprint.yaml`.\n"
+        "- Do NOT invent policy, thresholds, or approval authority; put new gaps into `sop.open_questions`.\n"
+        "- Set `sop.blueprint_approved: false` so the author can review the proposed diff.\n\n"
+        f"Current blueprint YAML:\n{current_yaml}\n\n"
+        f"Updated SOP text:\n{ingested.get('extracted_text') or '(see attached binary/image SOP files)'}\n"
+        f"{binary_section}"
+    )
+
+
+def build_workflow_plan_from_blueprint_prompt(
+    blueprint: dict[str, Any],
+    *,
+    blueprint_rel: str = "blueprint.yaml",
+) -> str:
+    """Build a prompt that translates an approved blueprint.yaml into workflow-plan.yaml."""
+    import yaml
+
+    harnesses = blueprint.get("harnesses") or ["claude-code"]
+    harnesses_yaml = "\n".join(f"  - {h}" for h in harnesses)
+    model_line = f"model: {blueprint['model']}\n" if blueprint.get("model") else ""
+    sop_yaml = yaml.safe_dump({"sop": blueprint.get("sop") or {}}, sort_keys=False, allow_unicode=True)
+    return (
+        "Translate the following approved SOP blueprint (`blueprint.yaml`) into a runnable "
+        "`workflow-plan.yaml` agentic workflow structure.\n"
+        "Output ONLY valid YAML (no prose before or after, no markdown fences).\n\n"
+        "Synthesis rules:\n"
+        "- Do NOT include a top-level `sop:` block in `workflow-plan.yaml`; keep only `blueprint: "
+        f"{blueprint_rel}` and `sop_steps: [<step-id>, ...]` provenance on components.\n"
+        "- Map each SOP step to only the workflow pieces it actually needs (`agents`, `skills`, "
+        "`commands`, `scripts`, `gates`). Use `scripts` and `gates` for `agent_required: false` "
+        "deterministic or approval steps.\n"
+        "- Every entry in `agents`, `skills`, `commands`, and `scripts` MUST have a unique kebab-case "
+        "`name` and a non-empty `description`.\n"
+        "- Respect all `sop.clarifications` and `sop.steps[].rules` / `approvals` / `exceptions`.\n\n"
+        "Approved SOP Blueprint:\n"
+        f"{sop_yaml}\n"
+        "Required top-level YAML structure:\n"
+        f"name: {blueprint['name']}\n"
+        f"generator: {blueprint['generator']}\n"
+        "harnesses:\n"
+        f"{harnesses_yaml}\n"
+        f"{model_line}"
+        f"blueprint: {blueprint_rel}\n"
         "agents:\n"
         "  - name: <kebab-case>\n"
         "    description: <when to route to this agent>\n"
@@ -166,25 +216,4 @@ def build_sop_blueprint_prompt(answers):
         "    kind: approval\n"
         "    applies_to: [agent/<agent-name>]\n"
         "    sop_steps: [<kebab-case-step-id>]\n"
-    )
-
-
-def build_blueprint_update_prompt(current_yaml, ingested):
-    """Build a prompt to reconcile an existing Layer 2 blueprint with updated Layer 1 SOP sources."""
-    binary_refs = ingested.get("binary_refs") or []
-    binary_section = ""
-    if binary_refs:
-        refs_lines = "\n".join(f"- {ref['path']} ({ref['kind']})" for ref in binary_refs)
-        binary_section = f"\nVisual/binary SOP files to inspect:\n{refs_lines}\n"
-    return (
-        "Update the existing Layer 2 workflow blueprint YAML to reflect the current Layer 1 SOP sources.\n"
-        "Output ONLY valid YAML (no prose before or after, no markdown fences).\n\n"
-        "Reconciliation rules:\n"
-        "- Preserve existing `sop.steps[].id` values, `sop_steps` links, and manual component customizations "
-        "where still valid.\n"
-        "- Do NOT invent policy, thresholds, or approval authority; put new gaps into `sop.open_questions`.\n"
-        "- Set `sop.blueprint_approved: false` so the author can review the proposed diff.\n\n"
-        f"Current blueprint YAML:\n{current_yaml}\n\n"
-        f"Updated SOP text:\n{ingested.get('extracted_text') or '(see attached binary/image SOP files)'}\n"
-        f"{binary_section}"
     )

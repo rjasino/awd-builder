@@ -8,6 +8,7 @@ from ...core.errors import WorkflowError
 from ...core.fs import write_template
 from ...plan.exclusions import workflow_generator, workflow_harnesses
 from ...plan.loader import load_plan, resolve_plan_file
+from ...scaffold.blueprint_init import synthesize_workflow_plan
 from ...scaffold.interview import collect_interview_answers, run_interview
 from ...scaffold.workflow import scaffold
 
@@ -15,6 +16,27 @@ from ...scaffold.workflow import scaffold
 def run_init(args):
     """Handle `awd-builder scaffold init`."""
     target = Path(args.path).resolve()
+    from_bp = getattr(args, "from_blueprint", None)
+    has_blueprint = bool(from_bp) or (target / BLUEPRINT_FILE).is_file()
+    if has_blueprint:
+        try:
+            dest = synthesize_workflow_plan(
+                target,
+                blueprint_arg=from_bp,
+                dry_run=getattr(args, "dry_run", False),
+                force=args.force,
+                approve=getattr(args, "approve", False),
+            )
+        except WorkflowError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
+        if getattr(args, "dry_run", False):
+            print("\nDry run complete. No files were changed.")
+            return 0
+        print(f"Wrote {dest} (from blueprint)")
+        print(f'Review it, then run: awd-builder scaffold run "{target}"')
+        return 0
+
     template = PLAN_PRESETS[args.template]
     try:
         dest = write_template(template, target, PLAN_FILE, args.force)
@@ -43,7 +65,11 @@ def run_interview_cmd(args):
             target=target,
             default_name=target.name or "my-workflow",
         )
-        plan_file = BLUEPRINT_FILE if args.blueprint else PLAN_FILE
+        if getattr(args, "blueprint", False):
+            print(
+                "warning: --blueprint is deprecated; scaffold interview now always writes blueprint.yaml.",
+                file=sys.stderr,
+            )
         dest = run_interview(
             target,
             answers=answers,
@@ -51,7 +77,7 @@ def run_interview_cmd(args):
             force=args.force,
             approve=args.approve,
             interactive_review=bool(args.sop_files and not args.approve),
-            plan_file=plan_file,
+            plan_file=BLUEPRINT_FILE,
         )
     except WorkflowError as error:
         print(f"error: {error}", file=sys.stderr)
@@ -64,7 +90,7 @@ def run_interview_cmd(args):
     if args.approve:
         print("Blueprint approved.")
     print(f"Wrote {dest}")
-    print(f'Review it, then run: awd-builder scaffold run "{target}"')
+    print(f'Review it, then run: awd-builder scaffold init "{target}"')
     return 0
 
 
@@ -99,18 +125,28 @@ def register(subparsers):
     parser = subparsers.add_parser("scaffold", help="create an agentic workflow from a plan file")
     actions = parser.add_subparsers(dest="action", required=True, metavar="action")
 
-    init = actions.add_parser("init", help=f"write a {PLAN_FILE} template into a project")
+    init = actions.add_parser("init", help=f"generate {PLAN_FILE} from {BLUEPRINT_FILE} or a starter template")
     init.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
+    init.add_argument(
+        "--from-blueprint",
+        default=None,
+        help=f"path to SOP blueprint file relative to project folder (default: {BLUEPRINT_FILE} if present)",
+    )
     init.add_argument(
         "--template",
         choices=tuple(PLAN_PRESETS),
         default="general",
-        help="starter template preset (default: general)",
+        help="starter template preset when no blueprint exists (default: general)",
     )
+    init.add_argument("--approve", action="store_true", help="approve blueprint if no open_questions remain")
     init.add_argument("--force", action="store_true", help="overwrite an existing plan")
+    init.add_argument("--dry-run", action="store_true", help="print the synthesis prompt and change nothing")
     init.set_defaults(func=run_init)
 
-    interview = actions.add_parser("interview", help=f"answer plain-language questions to generate {PLAN_FILE}")
+    interview = actions.add_parser(
+        "interview",
+        help=f"answer plain-language questions or ingest SOPs to generate {BLUEPRINT_FILE}",
+    )
     interview.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
     interview.add_argument("--name", help="kebab-case workflow name")
     interview.add_argument("--goal", help="plain-language workflow description and trigger")
@@ -129,7 +165,7 @@ def register(subparsers):
     interview.add_argument(
         "--blueprint",
         action="store_true",
-        help=f"write {BLUEPRINT_FILE} instead of {PLAN_FILE}",
+        help=f"(deprecated no-op; always writes {BLUEPRINT_FILE})",
     )
     interview.add_argument("--approve", action="store_true", help="mark the reviewed SOP blueprint as approved")
     interview.add_argument("--force", action="store_true", help="overwrite an existing plan")
