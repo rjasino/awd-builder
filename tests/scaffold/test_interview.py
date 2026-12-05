@@ -110,6 +110,23 @@ class InterviewTests(unittest.TestCase):
             self.assertEqual(plan["name"], "order-triage")
             self.assertEqual(plan["harnesses"], ["claude-code", "codex"])
 
+    def test_sop_interview_requires_generator_sop_mapping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            sop_file = target / "policy.md"
+            sop_file.write_text("Refund policies require review.", encoding="utf-8")
+            answers = collect_interview_answers(
+                sop_file=sop_file,
+                target=target,
+                generator="claude-code",
+            )
+            with patch(
+                "awd_builder.scaffold.interview.run_agent",
+                return_value=(0, SAMPLE_GENERATED_YAML, ""),
+            ):
+                with self.assertRaisesRegex(WorkflowError, "must include an 'sop' mapping"):
+                    run_interview(target, answers=answers)
+
     def test_run_interview_refuses_overwrite_without_force(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)

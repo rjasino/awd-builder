@@ -12,6 +12,44 @@ from .components import DEFAULT_RESULTS_FILE, snapshot_components
 DEFAULT_SUMMARY_FILE = "evals/results.md"
 
 
+def summarize_outcome_sop_coverage(results):
+    """Aggregate outcome evaluation results by case_type, sop_step, and escalation expectations."""
+    by_case_type = {}
+    by_sop_step = {}
+    escalation_cases = {"total": 0, "passed": 0}
+    gate_actions = {}
+
+    for item in results:
+        case_type = item.get("case_type") or "normal"
+        type_bucket = by_case_type.setdefault(case_type, {"total": 0, "passed": 0, "failed": 0})
+        type_bucket["total"] += 1
+        type_bucket["passed" if item.get("passed") else "failed"] += 1
+
+        sop_step = item.get("sop_step")
+        if sop_step:
+            step_bucket = by_sop_step.setdefault(sop_step, {"total": 0, "passed": 0, "failed": 0})
+            step_bucket["total"] += 1
+            step_bucket["passed" if item.get("passed") else "failed"] += 1
+
+        if item.get("expected_escalation"):
+            escalation_cases["total"] += 1
+            if item.get("passed"):
+                escalation_cases["passed"] += 1
+
+        gate_action = item.get("expected_gate_action")
+        if gate_action:
+            gate_bucket = gate_actions.setdefault(gate_action, {"total": 0, "passed": 0, "failed": 0})
+            gate_bucket["total"] += 1
+            gate_bucket["passed" if item.get("passed") else "failed"] += 1
+
+    return {
+        "by_case_type": by_case_type,
+        "by_sop_step": by_sop_step,
+        "escalation": escalation_cases,
+        "by_gate_action": gate_actions,
+    }
+
+
 def markdown_cell(value):
     """Escape a value for use inside a Markdown table cell."""
     return str(value).replace("|", "\\|").replace("\n", " ").strip()

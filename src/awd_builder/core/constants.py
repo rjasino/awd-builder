@@ -8,7 +8,9 @@ OPENCODE_MODEL_PATTERN = re.compile(r"^[^\s#/]+/[^\s#]+(?:#[^\s#]+)?$")
 EVAL_ROUTE_PATTERN = re.compile(r"^(agent|skill|command)/(?:[a-z0-9*?]+(?:-[a-z0-9*?]+)*)$")
 
 PLAN_FILE = "workflow-plan.yaml"
+BLUEPRINT_FILE = "blueprint.yaml"
 APP_PLAN_FILE = "app-workflow-plan.yaml"
+SOP_SOURCE_KINDS = ("text", "docx", "pdf", "image", "clarifications")
 EVAL_FILE = "evals/routing.yaml"
 OUTCOME_EVAL_FILE = "evals/outcomes.yaml"
 EVAL_SUITES = ("routing", "outcomes", "all")
@@ -29,6 +31,7 @@ CANONICAL_COMMANDS = CANONICAL_ROOT / "commands"
 CANONICAL_SKILLS = CANONICAL_ROOT / "skills"
 CANONICAL_SCRIPTS = CANONICAL_ROOT / "scripts"
 CANONICAL_GATES = CANONICAL_ROOT / "gates"
+CANONICAL_MANIFEST = Path(".awd-builder/canonical-manifest.json")
 LEGACY_CANONICAL_AGENTS = Path(".agents/agents")
 LEGACY_CANONICAL_COMMANDS = Path(".agents/commands")
 LEGACY_CANONICAL_SKILLS = Path(".agents/skills")
@@ -108,3 +111,71 @@ DEFAULT_EXTERNAL_SKILLS = (
     ("anthropics/skills", "skill-creator"),
     ("softaworks/agent-toolkit", "command-creator"),
 )
+
+CAPABILITY_LEVELS = ("native", "instruction", "partial", "unsupported")
+
+HARNESS_CAPABILITIES = {
+    "claude-code": {
+        "agents": "native",
+        "skills": "native",
+        "commands": "native",
+        "script_gates": "native",
+        "approval_gates": "native",
+        "multimodal_sop": "native",
+        "notes": "Supports native agents, skills, commands, and gate definitions.",
+    },
+    "opencode": {
+        "agents": "native",
+        "skills": "native",
+        "commands": "native",
+        "script_gates": "native",
+        "approval_gates": "native",
+        "multimodal_sop": "native",
+        "notes": "Supports native subagents, skills, commands, and gate definitions.",
+    },
+    "antigravity": {
+        "agents": "native",
+        "skills": "native",
+        "commands": "native",
+        "script_gates": "partial",
+        "approval_gates": "partial",
+        "multimodal_sop": "native",
+        "notes": "Command routes rely on prompt-level gate enforcement.",
+    },
+    "codex": {
+        "agents": "native",
+        "skills": "native",
+        "commands": "native",
+        "script_gates": "instruction",
+        "approval_gates": "instruction",
+        "multimodal_sop": "native",
+        "notes": "Gates rely on prompt-level enforcement.",
+    },
+    "github-copilot": {
+        "agents": "native",
+        "skills": "native",
+        "commands": "native",
+        "script_gates": "instruction",
+        "approval_gates": "instruction",
+        "multimodal_sop": "unsupported",
+        "notes": "Gates rely on prompt-level enforcement.",
+    },
+    "pi": {
+        "agents": "partial",
+        "skills": "native",
+        "commands": "native",
+        "script_gates": "instruction",
+        "approval_gates": "instruction",
+        "multimodal_sop": "unsupported",
+        "notes": "Agents project as skills; gates rely on prompt-level enforcement.",
+    },
+    "cursor": {
+        "agents": "native",
+        "skills": "native",
+        "commands": "native",
+        "script_gates": "instruction",
+        "approval_gates": "instruction",
+        "multimodal_sop": "unsupported",
+        "notes": "Gates rely on prompt-level enforcement.",
+    },
+}

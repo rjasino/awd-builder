@@ -126,3 +126,17 @@ def workflow_harnesses(plan):
 def workflow_generator(plan):
     """Return the CLI used to author canonical components."""
     return plan.get("generator") or plan.get("tool") or "claude-code"
+
+
+def workflow_sop(plan):
+    """Return the optional SOP specification mapping from a workflow plan, or None."""
+    sop = plan.get("sop")
+    return sop if isinstance(sop, dict) else None
+
+
+def component_sop_steps(item):
+    """Return the tuple of SOP step IDs linked to a component, script, or gate."""
+    steps = item.get("sop_steps") if isinstance(item, dict) else None
+    if not isinstance(steps, list):
+        return ()
+    return tuple(str(step) for step in steps if isinstance(step, str) and step.strip())

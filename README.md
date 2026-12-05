@@ -57,15 +57,17 @@ pipx upgrade awd-builder
    awd-builder scaffold init
    ```
 
-   Or answer plain-language questions to let `awd-builder` draft one for you:
+   Or answer plain-language questions (or pass `--sop-file <path>`, repeatable for `.md`, `.txt`, `.docx`, `.pdf`, or images) to let `awd-builder` analyze an SOP, ask about missing policies, and present a reviewable blueprint before generating components:
 
    ```bash
-   awd-builder scaffold interview
+   awd-builder scaffold interview --sop-file docs/sop.pdf --sop-file docs/flow.png --blueprint
    ```
+
+   Review the blueprint in `blueprint.yaml` (or `workflow-plan.yaml`), answer any open questions (persisted back to Layer 1 without mutating binary SOPs), and run `awd-builder blueprint sync` whenever your SOP documents change. Set `sop.blueprint_approved: true` (or pass `--approve`) before running `awd-builder scaffold run`.
 
    You can also start from a domain preset with `--template`: `general` (default), `operations`, `research`, or `software`.
 
-   Open `workflow-plan.yaml`, set `generator` (the CLI that authors your files), list your target `harnesses`, and describe the `agents`, `skills`, and `commands` you want.
+   Open `workflow-plan.yaml`, set `generator` (the CLI that authors your files), list your target `harnesses`, and describe the `agents`, `skills`, and `commands` you want. Manual component authoring remains fully supported without an `sop:` section.
 
 2. **Preview, then scaffold**:
 

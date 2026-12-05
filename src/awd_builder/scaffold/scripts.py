@@ -11,6 +11,8 @@ from typing import Any
 import yaml
 
 from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS
+from ..plan.exclusions import component_sop_steps
+from .manifest import load_canonical_manifest, record_canonical_file, save_canonical_manifest
 from .prompts import print_step
 
 ENTRYPOINTS = {
@@ -84,13 +86,21 @@ def _starter_content(script, runtime):
     return _python_starter(script)
 
 
-def scaffold_scripts_and_gates(plan: dict[str, Any], target: Path, dry_run: bool) -> None:
+def scaffold_scripts_and_gates(
+    plan: dict[str, Any],
+    target: Path,
+    dry_run: bool,
+    canonical_manifest: dict[str, Any] | None = None,
+) -> None:
     """Create canonical script and gate files defined in the plan (keeping existing files)."""
     scripts = plan.get("scripts") or []
     gates = plan.get("gates") or []
     if not scripts and not gates:
         return
 
+    owns_manifest = canonical_manifest is None
+    if owns_manifest and not dry_run:
+        canonical_manifest = load_canonical_manifest(target)
     print_step("Scripts and gates")
     if not dry_run:
         (target / CANONICAL_SCRIPTS).mkdir(parents=True, exist_ok=True)
@@ -117,8 +127,20 @@ def scaffold_scripts_and_gates(plan: dict[str, Any], target: Path, dry_run: bool
         script_dir.mkdir(parents=True, exist_ok=True)
         if not spec_path.exists():
             spec_path.write_text(yaml.safe_dump(spec_data, sort_keys=False), encoding="utf-8")
+            record_canonical_file(
+                canonical_manifest,
+                spec_path.relative_to(target).as_posix(),
+                spec_path.read_bytes(),
+                sop_steps=component_sop_steps(script),
+            )
         if not entry_path.exists():
             entry_path.write_text(_starter_content(script, runtime), encoding="utf-8")
+            record_canonical_file(
+                canonical_manifest,
+                entry_path.relative_to(target).as_posix(),
+                entry_path.read_bytes(),
+                sop_steps=component_sop_steps(script),
+            )
             print(f"  [script] ok {(CANONICAL_SCRIPTS / name / entry_name).as_posix()}")
         else:
             print(f"  [script] kept existing {(CANONICAL_SCRIPTS / name / entry_name).as_posix()}")
@@ -144,9 +166,18 @@ def scaffold_scripts_and_gates(plan: dict[str, Any], target: Path, dry_run: bool
             continue
         if not gate_path.exists():
             gate_path.write_text(yaml.safe_dump(gate_data, sort_keys=False), encoding="utf-8")
+            record_canonical_file(
+                canonical_manifest,
+                gate_path.relative_to(target).as_posix(),
+                gate_path.read_bytes(),
+                sop_steps=component_sop_steps(gate),
+            )
             print(f"  [gate] ok {(CANONICAL_GATES / f'{name}.yaml').as_posix()}")
         else:
             print(f"  [gate] kept existing {(CANONICAL_GATES / f'{name}.yaml').as_posix()}")
+
+    if owns_manifest and canonical_manifest and canonical_manifest.get("files"):
+        save_canonical_manifest(target, canonical_manifest)
 
 
 def run_script_with_schema(

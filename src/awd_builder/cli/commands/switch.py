@@ -16,8 +16,9 @@ from ...core.fs import ensure_gitignore_rules
 from ...core.harnesses import normalize_harness_name, resolve_active_agents_harness
 from ...core.state import save_state
 from ...plan.exclusions import workflow_harnesses, workflow_sync_exclusions
-from ...plan.loader import load_plan
+from ...plan.loader import load_plan, resolve_plan_file
 from ...scaffold.app import app_harnesses, load_app_plan
+from ...sync.capabilities import format_capability_report
 from ...sync.engine import ensure_canonical_layout, sync_workflow
 from ...sync.outputs import build_outputs
 
@@ -27,8 +28,9 @@ def run(args):
     target = Path(args.path).resolve()
     harness = normalize_harness_name(args.harness)
     try:
-        plan_path = target / args.plan
-        if Path(args.plan).name == APP_PLAN_FILE:
+        plan_arg = args.plan
+        plan_path = resolve_plan_file(target, plan_arg)
+        if plan_arg and Path(plan_arg).name == APP_PLAN_FILE:
             plan = load_app_plan(plan_path)
             harnesses = app_harnesses(plan)
             if not harnesses:
@@ -59,6 +61,9 @@ def run(args):
             )
             print(f"Would switch active harness to {harness}")
             print(f"Would sync {len(outputs)} file(s) for: {', '.join(harnesses)}")
+            report = format_capability_report(harnesses, plan=plan)
+            if report:
+                print(report)
             for warning in dict.fromkeys(warnings):
                 print(f"  warning: {warning}")
             return 0
@@ -78,6 +83,9 @@ def run(args):
             else resolve_active_agents_harness(target, harnesses, plan)
         )
         print(f"Switched active harness to {harness}")
+        report = format_capability_report(harnesses, plan=plan)
+        if report:
+            print(report)
         sync_workflow(
             target,
             harnesses,
@@ -105,7 +113,7 @@ def register(subparsers):
         help="target harness (use 'antigravity' or 'agy' for Google Antigravity)",
     )
     parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
-    parser.add_argument("--plan", default=PLAN_FILE, help="workflow plan file (use app-workflow-plan.yaml for app plans)")
+    parser.add_argument("--plan", default=None, help="workflow plan file (use app-workflow-plan.yaml for app plans)")
     parser.add_argument("--force", action="store_true", help="overwrite unmanaged or locally modified target files")
     parser.add_argument("--dry-run", action="store_true", help="show planned switch and sync outputs without changing files")
     parser.set_defaults(func=run)

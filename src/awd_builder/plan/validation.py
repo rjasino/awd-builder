@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import re
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from ..core.constants import (
@@ -16,6 +17,7 @@ from ..core.constants import (
     NAME_PATTERN,
     OPENCODE_MODEL_PATTERN,
     SCRIPT_RUNTIMES,
+    SOP_SOURCE_KINDS,
     WORKFLOW_HARNESS_NAMES,
 )
 from ..core.errors import WorkflowError
@@ -90,6 +92,8 @@ def validate_plan(plan):
 
     script_names = check_scripts(plan.get("scripts"))
     check_gates(plan.get("gates"), script_names)
+    sop_step_ids = check_sop(plan.get("sop"))
+    check_sop_steps_refs(plan, sop_step_ids)
 
 
 def check_scripts(scripts: list[dict[str, Any]] | None) -> set[str]:
@@ -184,3 +188,131 @@ def check_opencode_model(value, where):
             f"{where} must use OpenCode's provider/model format with an optional #variant, "
             "for example opencode-go/claude-haiku-5-5"
         )
+
+
+_SOP_MAPPING_KEYS = ("commands", "agents", "skills", "scripts", "gates", "evals")
+_SOP_LIST_FIELDS = ("inputs", "decisions", "outputs", "rules", "exceptions", "approvals", "examples")
+_SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+
+def check_sop_sources(sources: Any) -> None:
+    """Validate optional 'sop.sources' entries (path, sha256, kind)."""
+    if sources is None:
+        return
+    if not isinstance(sources, list):
+        raise WorkflowError("'sop.sources' must be a list")
+    for entry in sources:
+        if not isinstance(entry, dict):
+            raise WorkflowError("every entry in 'sop.sources' must be a mapping")
+        _check_safe_relative_file(entry.get("path"), "sop.sources[].path")
+        sha = entry.get("sha256")
+        if not isinstance(sha, str) or not _SHA256_PATTERN.fullmatch(sha):
+            raise WorkflowError(f"sop source '{entry.get('path')}' must have a 64-char lowercase hex 'sha256'")
+        kind = entry.get("kind")
+        if kind not in SOP_SOURCE_KINDS:
+            raise WorkflowError(
+                f"sop source '{entry.get('path')}' kind must be one of: {', '.join(SOP_SOURCE_KINDS)}"
+            )
+
+
+def _check_safe_relative_file(value: Any, field: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise WorkflowError(f"'{field}' must be a non-empty relative file path")
+    portable = value.replace("\\", "/")
+    posix_path = PurePosixPath(portable)
+    win_path = PureWindowsPath(value)
+    path = Path(portable)
+    if (
+        path.is_absolute()
+        or posix_path.is_absolute()
+        or win_path.is_absolute()
+        or win_path.drive
+        or ".." in path.parts
+    ):
+        raise WorkflowError(f"'{field}' ('{value}') must be a safe relative path inside the project")
+
+
+def _check_string_list(value: Any, field: str) -> None:
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        raise WorkflowError(f"'{field}' must be a list of non-empty strings")
+
+
+def check_sop(sop: dict[str, Any] | None) -> set[str]:
+    """Validate the optional 'sop' section of workflow-plan.yaml and return step IDs."""
+    if sop is None:
+        return set()
+    if not isinstance(sop, dict):
+        raise WorkflowError("'sop' must be a mapping")
+    for required in ("summary", "trigger"):
+        val = sop.get(required)
+        if not isinstance(val, str) or not val.strip():
+            raise WorkflowError(f"'sop.{required}' must be a non-empty string")
+    if sop.get("actors") is not None:
+        _check_string_list(sop["actors"], "sop.actors")
+    if sop.get("source_file") is not None:
+        _check_safe_relative_file(sop["source_file"], "sop.source_file")
+    check_sop_sources(sop.get("sources"))
+    open_questions = sop.get("open_questions") or []
+    if open_questions:
+        _check_string_list(open_questions, "sop.open_questions")
+    blueprint_approved = sop.get("blueprint_approved", False)
+    if not isinstance(blueprint_approved, bool):
+        raise WorkflowError("'sop.blueprint_approved' must be a boolean")
+    if blueprint_approved and open_questions:
+        raise WorkflowError("'sop.blueprint_approved' cannot be true while 'sop.open_questions' is non-empty")
+
+    steps = sop.get("steps")
+    if not isinstance(steps, list) or not steps:
+        raise WorkflowError("'sop.steps' must be a non-empty list")
+
+    step_ids: set[str] = set()
+    for step in steps:
+        if not isinstance(step, dict):
+            raise WorkflowError("every entry in 'sop.steps' must be a mapping")
+        step_id = step.get("id")
+        if not isinstance(step_id, str) or not NAME_PATTERN.fullmatch(step_id):
+            raise WorkflowError(f"SOP step id '{step_id}' must be kebab-case, for example verify-eligibility")
+        if step_id in step_ids:
+            raise WorkflowError(f"duplicate SOP step id '{step_id}'")
+        step_ids.add(step_id)
+        for req in ("title", "responsibility"):
+            val = step.get(req)
+            if not isinstance(val, str) or not val.strip():
+                raise WorkflowError(f"SOP step '{step_id}' needs a non-empty '{req}'")
+        if step.get("agent_required") is not None and not isinstance(step["agent_required"], bool):
+            raise WorkflowError(f"SOP step '{step_id}' 'agent_required' must be a boolean")
+        for list_field in _SOP_LIST_FIELDS:
+            if step.get(list_field) is not None:
+                _check_string_list(step[list_field], f"sop.steps[{step_id}].{list_field}")
+        if step.get("rationale") is not None and not isinstance(step["rationale"], str):
+            raise WorkflowError(f"SOP step '{step_id}' 'rationale' must be a string")
+        mapping = step.get("mapping")
+        if mapping is not None:
+            if not isinstance(mapping, dict):
+                raise WorkflowError(f"SOP step '{step_id}' 'mapping' must be a mapping")
+            unsupported = sorted(set(mapping) - set(_SOP_MAPPING_KEYS))
+            if unsupported:
+                raise WorkflowError(
+                    f"SOP step '{step_id}' mapping has unsupported key(s): {', '.join(unsupported)}"
+                )
+            for key, names in mapping.items():
+                if names is not None:
+                    _check_string_list(names, f"sop.steps[{step_id}].mapping.{key}")
+    return step_ids
+
+
+def check_sop_steps_refs(plan: dict[str, Any], sop_step_ids: set[str]) -> None:
+    """Validate optional 'sop_steps' provenance lists on components, scripts, and gates."""
+    for section in (*ITEM_KINDS, "scripts", "gates"):
+        for item in plan.get(section) or []:
+            if not isinstance(item, dict) or "sop_steps" not in item or item["sop_steps"] is None:
+                continue
+            name = item.get("name", "<unnamed>")
+            refs = item["sop_steps"]
+            _check_string_list(refs, f"{section}[{name}].sop_steps")
+            if sop_step_ids:
+                unknown = [ref for ref in refs if ref not in sop_step_ids]
+                if unknown:
+                    raise WorkflowError(
+                        f"{section} '{name}' references unknown sop_steps: {', '.join(unknown)}"
+                    )
