@@ -14,6 +14,7 @@ from awd_builder.scaffold.manifest import (
     save_canonical_manifest,
     unified_diff_text,
 )
+from awd_builder.scaffold.scripts import scaffold_scripts_and_gates
 
 
 class CanonicalManifestTests(unittest.TestCase):
@@ -66,6 +67,38 @@ class CanonicalManifestTests(unittest.TestCase):
             diff = unified_diff_text(edited, "---\nname: triage\n---\nRegenerated\n", rel)
             self.assertIn("-Custom domain rule", diff)
             self.assertIn("+Regenerated", diff)
+
+    def test_scaffold_records_script_and_gate_sop_steps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = {
+                "scripts": [
+                    {
+                        "name": "check-payment",
+                        "description": "Check payment.",
+                        "sop_steps": ["verify-payment"],
+                    }
+                ],
+                "gates": [
+                    {
+                        "name": "require-payment",
+                        "kind": "script",
+                        "script": "check-payment",
+                        "applies_to": ["agent/fulfillment"],
+                        "sop_steps": ["verify-payment"],
+                    }
+                ],
+            }
+
+            scaffold_scripts_and_gates(plan, root, dry_run=False)
+            manifest = load_canonical_manifest(root)
+
+            for path in (
+                ".awd-builder/canonical/scripts/check-payment/spec.yaml",
+                ".awd-builder/canonical/scripts/check-payment/run.py",
+                ".awd-builder/canonical/gates/require-payment.yaml",
+            ):
+                self.assertEqual(manifest["files"][path]["sop_steps"], ["verify-payment"])
 
 
 if __name__ == "__main__":

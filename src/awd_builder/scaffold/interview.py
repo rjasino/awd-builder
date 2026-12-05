@@ -12,7 +12,7 @@ from ..core.constants import GENERATOR_NAMES, NAME_PATTERN, PLAN_FILE, WORKFLOW_
 from ..core.errors import WorkflowError
 from ..core.harnesses import normalize_harness_name
 from ..core.process import run_agent
-from ..plan.validation import validate_plan
+from ..plan.validation import check_sop_sources, validate_plan
 from .prompts import build_sop_blueprint_prompt
 from .sop_ingest import check_multimodal_support, ingest_sop_files, persist_clarifications
 
@@ -316,6 +316,7 @@ def review_blueprint(
         sop["open_questions"] = remaining
         if clarifications:
             if target is not None and isinstance(sop.get("sources"), list) and sop["sources"]:
+                check_sop_sources(sop["sources"])
                 sop["sources"] = persist_clarifications(target, sop["sources"], clarifications)
             else:
                 existing_clar = list(sop.get("clarifications") or [])
@@ -399,11 +400,16 @@ def run_interview(
     if answers.get("model"):
         plan["model"] = answers["model"]
 
+    sop_driven = bool(answers.get("sop_source_file") or answers.get("sop_sources"))
+    if sop_driven and not isinstance(plan.get("sop"), dict):
+        raise WorkflowError("generator output for an SOP-driven interview must include an 'sop' mapping")
     if isinstance(plan.get("sop"), dict):
-        if answers.get("sop_source_file") and "source_file" not in plan["sop"]:
+        if answers.get("sop_source_file"):
             plan["sop"]["source_file"] = answers["sop_source_file"]
-        if answers.get("sop_sources") and "sources" not in plan["sop"]:
+        if answers.get("sop_sources"):
             plan["sop"]["sources"] = answers["sop_sources"]
+        if sop_driven:
+            plan["sop"]["blueprint_approved"] = False
         if approve or interactive_review:
             review_blueprint(plan, input_fn=input_fn, output_fn=output_fn, approve=approve, target=target)
 

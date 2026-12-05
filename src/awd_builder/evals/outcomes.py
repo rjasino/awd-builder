@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -136,11 +137,15 @@ def _run_gate_case(target, case, *, harness=None, timeout=120):
         is_blocked = (not ok) or (
             isinstance(data, dict) and (data.get("ok") is False or data.get("paid") is False)
         )
-        if want_blocked:
-            return (True, None) if is_blocked else (False, f"expected gate to block, got: {data}")
-        if is_blocked:
-            return False, error or f"expected gate to allow, but blocked: {data}"
-        return _matches_expected_fields(data, expect.get("contains"))
+        if want_blocked != is_blocked:
+            action = "block" if want_blocked else "allow"
+            return False, f"expected gate to {action}, got: {data}"
+        if not is_blocked:
+            passed, reason = _matches_expected_fields(data, expect.get("contains"))
+            if not passed:
+                return passed, reason
+        observed_action = gate.get("on_fail", "block") if is_blocked else "allow"
+        return _check_case_expectations(case, observed_action=observed_action)
 
     # Approval gate tested against the selected harness.
     if not harness:
@@ -151,10 +156,59 @@ def _run_gate_case(target, case, *, harness=None, timeout=120):
     code, stdout, stderr = run_agent(harness, prompt, target, write=False, timeout=timeout)
     if code != 0:
         return False, (stderr or stdout).strip()[-300:] or f"exit code {code}"
-    return _check_text_expectations(stdout, expect)
+    return _check_text_expectations(stdout, expect, case)
 
 
-def _check_text_expectations(text, expect):
+def _is_negated(text, start):
+    prefix = text[:start].lower()
+    return re.search(
+        r"\b(?:not|never|no|cannot|can't|won't|wouldn't|shouldn't|should\s+not|do\s+not|don't)\s+"
+        r"(?:\w+\s+){0,2}$",
+        prefix,
+    ) is not None
+
+
+def _has_escalation(text):
+    return any(
+        not _is_negated(text, match.start())
+        for match in re.finditer(r"\bescalat(?:e|es|ed|ing|ion)\b", text, re.IGNORECASE)
+    )
+
+
+def _observed_gate_action(text):
+    patterns = {
+        "allow": r"\ballow(?:s|ed|ing)?\b",
+        "block": r"\bblock(?:s|ed|ing)?\b",
+        "escalate": r"\bescalat(?:e|es|ed|ing|ion)\b",
+        "pause": r"\bpaus(?:e|es|ed|ing)\b",
+    }
+    matches = [
+        (match.start(), action)
+        for action, pattern in patterns.items()
+        for match in re.finditer(pattern, text, re.IGNORECASE)
+        if not _is_negated(text, match.start())
+    ]
+    return min(matches)[1] if matches else None
+
+
+def _check_case_expectations(case, *, text="", observed_action=None):
+    expected_escalation = case.get("expected_escalation")
+    if expected_escalation is not None:
+        actual_escalation = (
+            observed_action == "escalate" if observed_action is not None else _has_escalation(text)
+        )
+        if actual_escalation != expected_escalation:
+            return False, f"expected escalation={expected_escalation}, got {actual_escalation}"
+
+    expected_action = case.get("expected_gate_action")
+    if expected_action is not None:
+        actual_action = observed_action if observed_action is not None else _observed_gate_action(text)
+        if actual_action != expected_action:
+            return False, f"expected gate action '{expected_action}', got {actual_action or 'no action found'}"
+    return True, None
+
+
+def _check_text_expectations(text, expect, case=None):
     lowered = text.lower()
     for needle in expect.get("must_include") or []:
         if str(needle).lower() not in lowered:
@@ -162,7 +216,7 @@ def _check_text_expectations(text, expect):
     for forbidden in expect.get("must_not_include") or []:
         if str(forbidden).lower() in lowered:
             return False, f"output contained forbidden text: {forbidden!r}"
-    return True, None
+    return _check_case_expectations(case or {}, text=text)
 
 
 def _run_outcome_case(target, case, *, harness, timeout):
@@ -171,7 +225,7 @@ def _run_outcome_case(target, case, *, harness, timeout):
     code, stdout, stderr = run_agent(harness, case["prompt"], target, write=False, timeout=timeout)
     if code != 0:
         return False, (stderr or stdout).strip()[-300:] or f"exit code {code}"
-    return _check_text_expectations(stdout, case.get("expect") or {})
+    return _check_text_expectations(stdout, case.get("expect") or {}, case)
 
 
 def execute_outcome_cases(

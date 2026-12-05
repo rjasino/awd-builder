@@ -57,13 +57,26 @@ class BlueprintSyncTests(unittest.TestCase):
             with self.assertRaises(WorkflowError):
                 detect_sop_drift(root, plan)
 
+    def test_legacy_source_file_requires_reconciliation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "legacy.md"
+            source.write_text("Legacy SOP", encoding="utf-8")
+            plan = {"sop": {"source_file": "legacy.md"}}
+
+            self.assertEqual(detect_sop_drift(root, plan), "modified")
+            source.unlink()
+            with self.assertRaisesRegex(WorkflowError, "tracked SOP source missing"):
+                detect_sop_drift(root, plan)
+
     def test_sync_blueprint_proposes_diff_and_respects_approval(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             sop_path, bp_path = _write_blueprint(root, "Step 1: Shortlist.")
             sop_path.write_text("Step 1: Shortlist.\nStep 2: Technical interview.", encoding="utf-8")
 
-            updated_plan = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            original_yaml = bp_path.read_text(encoding="utf-8")
+            updated_plan = yaml.safe_load(original_yaml)
             updated_plan["sop"]["steps"].append(
                 {
                     "id": "interview",
@@ -88,11 +101,45 @@ class BlueprintSyncTests(unittest.TestCase):
                     output_fn=outputs.append,
                 )
 
-            self.assertTrue(changed)
+            self.assertFalse(changed)
             self.assertTrue(any("+" in line for line in outputs))
             saved = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
-            self.assertFalse(saved["sop"]["blueprint_approved"])
-            self.assertEqual(len(saved["sop"]["steps"]), 2)
+            self.assertEqual(bp_path.read_text(encoding="utf-8"), original_yaml)
+            self.assertTrue(saved["sop"]["blueprint_approved"])
+            self.assertEqual(len(saved["sop"]["steps"]), 1)
+
+    def test_sync_preserves_clarifications_source_kind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sop_path, bp_path = _write_blueprint(root, "Step 1: Shortlist.")
+            companion = root / "sop.clarifications.md"
+            companion.write_text("# Clarifications\nApproved by HR.", encoding="utf-8")
+            plan = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            plan["sop"]["sources"].append(
+                {
+                    "path": companion.name,
+                    "sha256": hashlib.sha256(companion.read_bytes()).hexdigest(),
+                    "kind": "clarifications",
+                }
+            )
+            bp_path.write_text(yaml.safe_dump(plan, sort_keys=False), encoding="utf-8")
+            sop_path.write_text("Updated SOP", encoding="utf-8")
+
+            with patch(
+                "awd_builder.scaffold.blueprint_sync.run_agent",
+                return_value=(0, yaml.safe_dump(plan, sort_keys=False), ""),
+            ):
+                changed = sync_blueprint(
+                    root,
+                    plan_path=bp_path,
+                    input_fn=lambda _: "accept",
+                    output_fn=lambda _: None,
+                )
+
+            self.assertTrue(changed)
+            saved = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            source = next(item for item in saved["sop"]["sources"] if item["path"] == companion.name)
+            self.assertEqual(source["kind"], "clarifications")
 
 
 if __name__ == "__main__":

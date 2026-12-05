@@ -57,6 +57,15 @@ class SopIngestTests(unittest.TestCase):
             with self.assertRaises(WorkflowError):
                 ingest_sop_files([bad_docx], target=root)
 
+    def test_rejects_sop_file_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside_tmp:
+            root = Path(tmp)
+            outside = Path(outside_tmp) / "policy.md"
+            outside.write_text("Private policy", encoding="utf-8")
+
+            with self.assertRaisesRegex(WorkflowError, "inside the project workspace"):
+                ingest_sop_files([outside], target=root)
+
     def test_multimodal_warning_when_generator_lacks_support(self):
         ingested = {
             "sources": [{"path": "flow.pdf", "sha256": "a" * 64, "kind": "pdf"}],

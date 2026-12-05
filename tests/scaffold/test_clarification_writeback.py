@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from awd_builder.core.errors import WorkflowError
 from awd_builder.scaffold.interview import review_blueprint
 from awd_builder.scaffold.sop_ingest import persist_clarifications
 
@@ -69,6 +70,24 @@ class ClarificationWritebackTests(unittest.TestCase):
                 [s["kind"] for s in reviewed["sop"]["sources"]],
                 ["pdf", "clarifications"],
             )
+
+    def test_rejects_unsafe_source_path_before_writeback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "workspace"
+            root.mkdir()
+            outside = Path(tmp) / "outside.md"
+            outside.write_text("Do not overwrite", encoding="utf-8")
+            sources = [{"path": "../outside.md", "sha256": "0" * 64, "kind": "text"}]
+
+            with self.assertRaises(WorkflowError):
+                persist_clarifications(
+                    root,
+                    sources,
+                    [{"question": "Question?", "answer": "Answer"}],
+                )
+
+            self.assertEqual(outside.read_text(encoding="utf-8"), "Do not overwrite")
+            outside.unlink()
 
 
 if __name__ == "__main__":

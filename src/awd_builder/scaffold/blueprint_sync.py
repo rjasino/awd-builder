@@ -35,7 +35,7 @@ def detect_sop_drift(
         source_file = sop.get("source_file")
         if source_file and not (root / source_file).is_file():
             raise WorkflowError(f"tracked SOP source missing: {source_file}")
-        return "unchanged"
+        return "modified" if source_file else "unchanged"
 
     for entry in sources:
         rel = entry["path"]
@@ -82,6 +82,10 @@ def sync_blueprint(
         raise WorkflowError("no SOP source files are linked to this blueprint")
 
     ingested = ingest_sop_files(source_paths, target=root)
+    tracked_kinds = {entry["path"]: entry.get("kind") for entry in (sop.get("sources") or [])}
+    for source in ingested["sources"]:
+        if tracked_kinds.get(source["path"]):
+            source["kind"] = tracked_kinds[source["path"]]
     generator = workflow_generator(plan)
     for warning in check_multimodal_support(generator, ingested):
         output_fn(f"warning: {warning}")
@@ -123,5 +127,8 @@ def sync_blueprint(
         output_fn(diff)
 
     validate_plan(updated)
+    if not updated["sop"].get("blueprint_approved", False):
+        output_fn("Blueprint proposal was not approved; existing blueprint was left unchanged.")
+        return False
     resolved_plan_path.write_text(proposed_yaml, encoding="utf-8")
     return True

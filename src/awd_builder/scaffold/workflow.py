@@ -116,11 +116,11 @@ def scaffold(plan, target, dry_run):
     install_memory_files(target, tool, dry_run)
     if not dry_run:
         copy_missing_files(TRACE_SKILL_DIR, target / CANONICAL_SKILLS / TRACE_SKILL_NAME)
-    scaffold_scripts_and_gates(plan, target, dry_run)
+    canonical_manifest = load_canonical_manifest(target) if not dry_run else None
+    scaffold_scripts_and_gates(plan, target, dry_run, canonical_manifest)
 
     print_step("Agents, skills and commands")
     default_model = plan.get("model")
-    canonical_manifest = load_canonical_manifest(target)
     failures = []
     for kind, item in components(plan):
         name = str(item["name"])

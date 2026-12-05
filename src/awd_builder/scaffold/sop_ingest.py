@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import xml.etree.ElementTree as ET
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterable
 
 from ..core.constants import HARNESS_CAPABILITIES
@@ -59,9 +59,29 @@ def _relative_source_path(path: Path, target: Path | str | None) -> str:
     if target is not None:
         try:
             return path.resolve().relative_to(Path(target).resolve()).as_posix()
-        except ValueError:
-            pass
+        except ValueError as error:
+            raise WorkflowError(
+                f"SOP file must be inside the project workspace '{target}': {path}"
+            ) from error
     return path.name
+
+
+def _safe_source_destination(root: Path, relative: str) -> Path:
+    portable = relative.replace("\\", "/") if isinstance(relative, str) else ""
+    posix_path = PurePosixPath(portable)
+    windows_path = PureWindowsPath(relative) if isinstance(relative, str) else PureWindowsPath()
+    if (
+        not portable.strip()
+        or posix_path.is_absolute()
+        or windows_path.is_absolute()
+        or windows_path.drive
+        or ".." in Path(portable).parts
+    ):
+        raise WorkflowError(f"unsafe SOP source path: {relative!r}")
+    destination = root / Path(*posix_path.parts)
+    if not destination.resolve().is_relative_to(root.resolve()):
+        raise WorkflowError(f"unsafe SOP source path: {relative!r}")
+    return destination
 
 
 def ingest_sop_files(
@@ -137,6 +157,8 @@ def persist_clarifications(
 
     root = Path(target)
     updated = [dict(entry) for entry in sources]
+    for entry in updated:
+        _safe_source_destination(root, entry.get("path"))
     text_entry = next((e for e in updated if e.get("kind") == "text"), None)
 
     qa_lines = ["", "## Clarifications", ""]
@@ -146,7 +168,7 @@ def persist_clarifications(
     block = "\n".join(qa_lines) + "\n"
 
     if text_entry is not None:
-        dest = root / text_entry["path"]
+        dest = _safe_source_destination(root, text_entry["path"])
         existing = dest.read_text(encoding="utf-8") if dest.is_file() else ""
         if "## Clarifications" in existing:
             qa_only = "\n".join(qa_lines[3:]) + "\n"
@@ -161,12 +183,12 @@ def persist_clarifications(
     existing_comp = next((e for e in updated if e.get("kind") == "clarifications"), None)
     if existing_comp is not None:
         comp_rel = existing_comp["path"]
-        dest = root / comp_rel
+        dest = _safe_source_destination(root, comp_rel)
     else:
         primary_path = Path(updated[0]["path"])
         comp_path = primary_path.with_name(f"{primary_path.stem}.clarifications.md")
         comp_rel = comp_path.as_posix()
-        dest = root / comp_rel
+        dest = _safe_source_destination(root, comp_rel)
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.is_file():

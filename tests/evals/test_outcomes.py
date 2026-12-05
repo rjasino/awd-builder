@@ -160,6 +160,37 @@ class OutcomeEvalsTests(unittest.TestCase):
             self.assertEqual(len(results), 1)
             self.assertTrue(results[0]["passed"])
 
+    def test_outcome_cases_enforce_escalation_and_gate_action(self):
+        cases = [
+            {
+                "id": "missing-escalation",
+                "kind": "outcome",
+                "prompt": "Process this request.",
+                "expected_escalation": True,
+                "expect": {"must_include": ["refund issued"]},
+            },
+            {
+                "id": "wrong-gate-action",
+                "kind": "outcome",
+                "prompt": "Process this request.",
+                "expected_gate_action": "block",
+                "expect": {"must_include": ["allowed"]},
+            },
+        ]
+        outputs = iter(
+            [
+                (0, "Refund issued.", ""),
+                (0, "The request is allowed instead of blocking.", ""),
+            ]
+        )
+        with patch("awd_builder.evals.outcomes.run_agent", side_effect=lambda *a, **kw: next(outputs)):
+            results = execute_outcome_cases(".", cases, harness="claude-code")
+
+        self.assertFalse(results[0]["passed"])
+        self.assertIn("expected escalation=True", results[0]["reason"])
+        self.assertFalse(results[1]["passed"])
+        self.assertIn("expected gate action 'block'", results[1]["reason"])
+
     def test_cli_evals_run_suite_outcomes(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
