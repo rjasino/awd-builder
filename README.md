@@ -107,7 +107,7 @@ Run `awd-builder scaffold init [project]` to generate an annotated `workflow-pla
 
 - **`generator`**: The CLI used to author canonical files, run `enhance`, generate evals, and diagnose eval failures. Supported values: `claude-code`, `opencode`, `codex`, `antigravity` (`agy`).
 - **`harnesses`**: One or more output targets to sync your workflow to. Supported values: `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, `cursor`, `antigravity`.
-- **`default_harness`** *(optional)*: Which harness owns the shared `.agents/` directory initially when multiple `.agents/`-based harnesses are targeted.
+- **`default_harness`** _(optional)_: Which harness owns the shared `.agents/` directory initially when multiple `.agents/`-based harnesses are targeted.
 
 > Existing plans using the older `tool` field remain valid and map that tool as both `generator` and single output harness.
 
@@ -115,12 +115,12 @@ Run `awd-builder scaffold init [project]` to generate an annotated `workflow-pla
 
 The top-level `model` field configures the **generator** only (for scaffolding, `enhance`, `evals init`, and failure diagnosis). Omit it to use the generator's default model.
 
-| `generator` | Top-level `model` format |
-| --- | --- |
-| `claude-code` | Model name or alias accepted by Claude Code (for example, `sonnet`) |
-| `opencode` | `provider/model`, optionally with `#variant` (for example, `opencode-go/claude-haiku-5-5#high`). Run `opencode models` to list options. |
-| `codex` | Model identifier accepted by the Codex CLI |
-| `antigravity` | Model listed by `agy models` |
+| `generator`   | Top-level `model` format                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude-code` | Model name or alias accepted by Claude Code (for example, `sonnet`)                                                                     |
+| `opencode`    | `provider/model`, optionally with `#variant` (for example, `opencode-go/claude-haiku-5-5#high`). Run `opencode models` to list options. |
+| `codex`       | Model identifier accepted by the Codex CLI                                                                                              |
+| `antigravity` | Model listed by `agy models`                                                                                                            |
 
 The top-level `model` is **not** copied into generated agents. To set a model for a specific agent, add `model` under that agent in `agents:`:
 
@@ -375,23 +375,23 @@ gates:
 
 `[p]` is an optional project path (defaults to the current directory). Run any command with `--help` for all options.
 
-| Command | Purpose |
-| --- | --- |
-| `awd-builder scaffold init [p]` | Write a `workflow-plan.yaml` template into a project (`--template general\|operations\|research\|software`) |
-| `awd-builder scaffold interview [p]` | Answer plain-language questions to generate a validated `workflow-plan.yaml` |
-| `awd-builder scaffold run [p]` | Generate missing canonical files and sync selected harnesses |
-| `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Update one canonical file from Markdown instructions, then sync |
-| `awd-builder sync [p]` | Sync `.awd-builder/canonical/` components to selected harnesses |
-| `awd-builder sync [p] --reset` | Remove manifest-tracked outputs, then rebuild them |
-| `awd-builder switch <harness> [p]` | Switch the active `.agents/` harness and re-sync |
-| `awd-builder overrides --harness H --agent A [p]` | Create a starter per-harness agent override YAML |
-| `awd-builder evals init [p]` | Generate routing eval cases in `evals/routing.yaml` |
-| `awd-builder evals run [p] --harness H` | Run routing evals against a harness and save reports |
-| `awd-builder evals diagnose [p]` | Re-analyze failed cases from saved eval results |
-| `awd-builder runs log [p] --route R --status S` | Append a structured run event to `.awd-builder/runs/trace.jsonl` |
-| `awd-builder runs summary [p]` | Summarize workflow run history (`--json` supported) |
-| `awd-builder app init [p]` | Write an `app-workflow-plan.yaml` template into a project |
-| `awd-builder app run [p]` | Scaffold a Spec Kit application for selected harnesses |
+| Command                                                      | Purpose                                                                                                     |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `awd-builder scaffold init [p]`                              | Write a `workflow-plan.yaml` template into a project (`--template general\|operations\|research\|software`) |
+| `awd-builder scaffold interview [p]`                         | Answer plain-language questions to generate a validated `workflow-plan.yaml`                                |
+| `awd-builder scaffold run [p]`                               | Generate missing canonical files and sync selected harnesses                                                |
+| `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Update one canonical file from Markdown instructions, then sync                                             |
+| `awd-builder sync [p]`                                       | Sync `.awd-builder/canonical/` components to selected harnesses                                             |
+| `awd-builder sync [p] --reset`                               | Remove manifest-tracked outputs, then rebuild them                                                          |
+| `awd-builder switch <harness> [p]`                           | Switch the active `.agents/` harness and re-sync                                                            |
+| `awd-builder overrides --harness H --agent A [p]`            | Create a starter per-harness agent override YAML                                                            |
+| `awd-builder evals init [p]`                                 | Generate routing eval cases in `evals/routing.yaml`                                                         |
+| `awd-builder evals run [p] --harness H`                      | Run routing evals against a harness and save reports                                                        |
+| `awd-builder evals diagnose [p]`                             | Re-analyze failed cases from saved eval results                                                             |
+| `awd-builder runs log [p] --route R --status S`              | Append a structured run event to `.awd-builder/runs/trace.jsonl`                                            |
+| `awd-builder runs summary [p]`                               | Summarize workflow run history (`--json` supported)                                                         |
+| `awd-builder app init [p]`                                   | Write an `app-workflow-plan.yaml` template into a project                                                   |
+| `awd-builder app run [p]`                                    | Scaffold a Spec Kit application for selected harnesses                                                      |
 
 ---
 
@@ -414,18 +414,40 @@ gates:
 
 ### Per-harness output mapping
 
-| Harness | Agents | Skills | Commands |
-| --- | --- | --- | --- |
-| **OpenCode** | `.opencode/agents/` | `.agents/skills/` | `.opencode/commands/` |
-| **Claude Code** | `.claude/agents/` | `.claude/skills/` | `.claude/commands/` |
-| **Codex** | `.codex/agents/` (TOML) | `.agents/skills/` | `.agents/skills/awd-command-*` fallback |
-| **Antigravity** | `.agents/agents/` | `.agents/skills/` | `.agents/skills/awd-command-*` fallback |
-| **GitHub Copilot** | `.github/agents/` | `.agents/skills/` | `.github/prompts/` |
-| **Pi** | `.agents/skills/awd-agent-*` fallback | `.agents/skills/` | `.pi/prompts/` |
-| **Cursor** | `.cursor/agents/` | `.cursor/skills/` | `.cursor/commands/` |
+| Harness            | Agents                                | Skills            | Commands                                |
+| ------------------ | ------------------------------------- | ----------------- | --------------------------------------- |
+| **OpenCode**       | `.opencode/agents/`                   | `.agents/skills/` | `.opencode/commands/`                   |
+| **Claude Code**    | `.claude/agents/`                     | `.claude/skills/` | `.claude/commands/`                     |
+| **Codex**          | `.codex/agents/` (TOML)               | `.agents/skills/` | `.agents/skills/awd-command-*` fallback |
+| **Antigravity**    | `.agents/agents/`                     | `.agents/skills/` | `.agents/skills/awd-command-*` fallback |
+| **GitHub Copilot** | `.github/agents/`                     | `.agents/skills/` | `.github/prompts/`                      |
+| **Pi**             | `.agents/skills/awd-agent-*` fallback | `.agents/skills/` | `.pi/prompts/`                          |
+| **Cursor**         | `.cursor/agents/`                     | `.cursor/skills/` | `.cursor/commands/`                     |
 
 ---
 
 ## Contributing
 
 For repository layout, architecture, dependency rules, and testing instructions, see [`docs/architecture.md`](docs/architecture.md).
+
+### Test the checkout in a temporary environment (Windows PowerShell)
+
+To try the current checkout without changing a globally installed `awd-builder`, create a virtual environment outside the repository. Run these commands from the repository root and use a disposable test project; a normal scaffold run can invoke external installers and agent generators.
+
+```powershell
+$testRoot = Join-Path $env:TEMP "awd-builder-test-$(Get-Date -Format yyyyMMdd-HHmmss)"
+py -3.13 -m venv "$testRoot\venv"
+& "$testRoot\venv\Scripts\python.exe" -m pip install -e .
+& "$testRoot\venv\Scripts\awd-builder.exe" --version
+& "$testRoot\venv\Scripts\awd-builder.exe" scaffold run "C:\path\to\test-project" --dry-run
+```
+
+After reviewing the dry run, omit `--dry-run` to scaffold the test project. Change `3.13` to an installed Python version `3.9` or newer (or use `python -m venv "$testRoot\venv"`) if needed. This environment uses the current source checkout and does not replace the global CLI. Removing it does **not** undo files written to the test project.
+
+When finished, remove only the temporary environment:
+
+```powershell
+Remove-Item -Recurse -Force "$testRoot"
+```
+
+Local testing does not require a Git tag or push. Tag and push only when you intend to publish the tested code.
