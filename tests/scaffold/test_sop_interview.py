@@ -105,6 +105,8 @@ class SopInterviewTests(unittest.TestCase):
         self.assertIn("open_questions", prompt)
         self.assertIn("MUST NOT invent", prompt)
         self.assertIn("rationale", prompt)
+        self.assertIn("agents:\n  - name:", prompt)
+        self.assertIn("description:", prompt)
 
     def test_format_blueprint_shows_steps_mappings_and_rationales(self):
         plan = _sample_sop_plan()
@@ -160,6 +162,28 @@ class SopInterviewTests(unittest.TestCase):
             with patch("awd_builder.scaffold.interview.run_agent", return_value=(0, plan_yaml, "")):
                 with self.assertRaises(WorkflowError):
                     run_interview(root, answers=answers, approve=True)
+
+    def test_run_interview_validates_plan_before_interactive_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sop.md").write_text("Refund SOP text", encoding="utf-8")
+            answers = collect_interview_answers(sop_file=root / "sop.md", target=root)
+            bad_plan = _sample_sop_plan()
+            bad_plan["agents"] = [{"name": "refund-reviewer"}]
+            plan_yaml = yaml.safe_dump(bad_plan, sort_keys=False)
+
+            def fail_if_prompted(_):
+                raise AssertionError("review_blueprint should not prompt on invalid plan")
+
+            with patch("awd_builder.scaffold.interview.run_agent", return_value=(0, plan_yaml, "")):
+                with self.assertRaises(WorkflowError):
+                    run_interview(
+                        root,
+                        answers=answers,
+                        interactive_review=True,
+                        input_fn=fail_if_prompted,
+                        output_fn=lambda _: None,
+                    )
 
 
 if __name__ == "__main__":
