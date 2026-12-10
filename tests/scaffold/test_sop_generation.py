@@ -194,6 +194,54 @@ class SopGenerationTests(unittest.TestCase):
             self.assertNotIn("sop", written)
             self.assertEqual(written["agents"][0]["sop_steps"], ["verify-eligibility"])
 
+    def test_synthesize_persists_approval_only_after_success_and_not_on_dry_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            blueprint = {
+                "name": "refund-triage",
+                "generator": "claude-code",
+                "harnesses": ["claude-code"],
+                "sop": {
+                    "summary": "Triage customer refunds.",
+                    "trigger": "Customer submits refund request.",
+                    "blueprint_approved": False,
+                    "open_questions": [],
+                    "steps": [
+                        {
+                            "id": "verify-eligibility",
+                            "title": "Verify Eligibility",
+                            "responsibility": "Check 30-day window.",
+                        }
+                    ],
+                },
+            }
+            bp_path = root / "blueprint.yaml"
+            bp_path.write_text(yaml.safe_dump(blueprint, sort_keys=False), encoding="utf-8")
+            generated_plan = {
+                "name": "refund-triage",
+                "generator": "claude-code",
+                "harnesses": ["claude-code"],
+                "agents": [],
+            }
+
+            synthesize_workflow_plan(root, approve=True, dry_run=True, output_fn=lambda _: None)
+            self.assertFalse(yaml.safe_load(bp_path.read_text(encoding="utf-8"))["sop"]["blueprint_approved"])
+            self.assertFalse((root / "workflow-plan.yaml").exists())
+
+            with patch(
+                "awd_builder.scaffold.blueprint_init.run_agent",
+                return_value=(1, "", "synthesis failed"),
+            ), self.assertRaises(WorkflowError):
+                synthesize_workflow_plan(root, approve=True, output_fn=lambda _: None)
+            self.assertFalse(yaml.safe_load(bp_path.read_text(encoding="utf-8"))["sop"]["blueprint_approved"])
+
+            with patch(
+                "awd_builder.scaffold.blueprint_init.run_agent",
+                return_value=(0, yaml.safe_dump(generated_plan, sort_keys=False), ""),
+            ):
+                synthesize_workflow_plan(root, approve=True, output_fn=lambda _: None)
+
+            self.assertTrue(yaml.safe_load(bp_path.read_text(encoding="utf-8"))["sop"]["blueprint_approved"])
 
 if __name__ == "__main__":
     unittest.main()

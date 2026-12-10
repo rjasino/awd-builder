@@ -20,6 +20,7 @@ def _write_blueprint(root: Path, sop_text: str) -> tuple[Path, Path]:
         "name": "hiring-flow",
         "generator": "claude-code",
         "harnesses": ["claude-code"],
+        "custom_metadata": "keep this",
         "sop": {
             "summary": "Hiring process.",
             "trigger": "Requisition opened.",
@@ -111,6 +112,10 @@ class BlueprintSyncTests(unittest.TestCase):
             sop_path.write_text("Step 1: Shortlist.\nStep 2: Offer.", encoding="utf-8")
 
             updated_bp = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            updated_bp["name"] = "changed-name"
+            updated_bp["generator"] = "opencode"
+            updated_bp["harnesses"] = ["opencode"]
+            updated_bp["custom_metadata"] = "changed"
             updated_bp["sop"]["steps"].append(
                 {"id": "offer", "title": "Offer", "responsibility": "Extend offer."}
             )
@@ -121,6 +126,11 @@ class BlueprintSyncTests(unittest.TestCase):
                 changed = sync_blueprint(root, approve=True, output_fn=lambda _: None)
 
             self.assertTrue(changed)
+            saved_blueprint = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved_blueprint["name"], "hiring-flow")
+            self.assertEqual(saved_blueprint["generator"], "claude-code")
+            self.assertEqual(saved_blueprint["harnesses"], ["claude-code"])
+            self.assertEqual(saved_blueprint["custom_metadata"], "keep this")
             self.assertEqual(
                 wf_plan.read_text(encoding="utf-8"),
                 "name: hiring-flow\ngenerator: claude-code\nharnesses: [claude-code]\n",

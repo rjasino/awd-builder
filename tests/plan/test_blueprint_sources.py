@@ -48,6 +48,9 @@ class BlueprintSourcesTests(unittest.TestCase):
             root = Path(tmp)
             self.assertEqual(resolve_blueprint_file(root), root / BLUEPRINT_FILE)
             self.assertEqual(resolve_blueprint_file(root, "custom-bp.yaml"), root / "custom-bp.yaml")
+            for unsafe_path in ("../outside.yaml", "/tmp/outside.yaml", "C:\\outside.yaml"):
+                with self.subTest(path=unsafe_path), self.assertRaises(WorkflowError):
+                    resolve_blueprint_file(root, unsafe_path)
             bp_path = root / BLUEPRINT_FILE
             bp_path.write_text(
                 "name: hiring-flow\ngenerator: claude-code\nharnesses: [claude-code]\n"

@@ -23,6 +23,7 @@ from awd_builder.evals import (  # noqa: E402
     save_results,
 )
 from awd_builder.evals.components import populate_eval_workspace as _populate_eval_workspace  # noqa: E402
+from awd_builder.evals.runner import eval_runtime_workspace  # noqa: E402
 from awd_builder.lib import WorkflowError, load_plan  # noqa: E402
 from awd_builder.sync import sync_workflow  # noqa: E402
 
@@ -511,6 +512,26 @@ class EvalResultTests(unittest.TestCase):
                 payload["eval_exclusions"],
                 ["skill/eval-creator", "skill/skill-creator", "skill/command-creator", "skill/spec-kit"],
             )
+
+    def test_eval_run_isolates_when_excluded_harness_output_is_stale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            skill = target / ".awd-builder/canonical/skills/eval-creator/SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text(
+                "---\nname: eval-creator\ndescription: Creates routing evals\n---\n\nCreate evals.\n",
+                encoding="utf-8",
+            )
+            plan = load_plan(target / "workflow-plan.yaml")
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["opencode"])
+            skill.unlink()
+            skill.parent.rmdir()
+
+            with eval_runtime_workspace(target, plan, "opencode") as workspace:
+                self.assertNotEqual(workspace.resolve(), target.resolve())
+                self.assertFalse((workspace / ".opencode/skills/eval-creator/SKILL.md").exists())
 
     def test_codex_fallback_skill_route_is_normalized_to_canonical_command(self):
         with tempfile.TemporaryDirectory() as temp:

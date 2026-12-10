@@ -22,6 +22,7 @@ from ..plan.exclusions import (
     workflow_harnesses,
 )
 from ..sync.engine import sync_workflow
+from ..sync.manifest import SYNC_MANIFEST, load_manifest, manifest_outputs
 from ..sync.outputs import is_component_excluded
 from .cases import parse_route
 from .components import populate_eval_workspace
@@ -90,12 +91,44 @@ def _has_excluded_canonical_components(target, exclusions):
     return False
 
 
+def _has_excluded_managed_outputs(target, exclusions):
+    """Return True if a sync-managed harness output matches an excluded route."""
+    if not exclusions:
+        return False
+    target = Path(target)
+    files = load_manifest(target / SYNC_MANIFEST)
+    for relative, output in manifest_outputs(target, files):
+        if not output.is_file():
+            continue
+        parts = Path(relative).parts
+        route = None
+        if "skills" in parts:
+            index = parts.index("skills")
+            if index + 1 < len(parts):
+                name = parts[index + 1]
+                if name.startswith("awd-agent-"):
+                    route = f"agent/{name[len('awd-agent-'):]}"
+                elif name.startswith("awd-command-"):
+                    route = f"command/{name[len('awd-command-'):]}"
+                else:
+                    route = f"skill/{name}"
+        elif "agents" in parts:
+            name = Path(relative).stem.removesuffix(".agent")
+            route = f"agent/{name}"
+        elif "commands" in parts or "prompts" in parts:
+            name = Path(relative).stem.removesuffix(".prompt")
+            route = f"command/{name}"
+        if route and is_eval_route_excluded(route, exclusions):
+            return True
+    return False
+
+
 @contextmanager
 def eval_runtime_workspace(target, plan, harness):
     """Run excluded-component or non-active-.agents evals in an isolated synced copy."""
     needs_isolation = bool(workflow_explicit_eval_exclusions(plan)) or _has_excluded_canonical_components(
         target, workflow_eval_exclusions(plan)
-    )
+    ) or _has_excluded_managed_outputs(target, workflow_eval_exclusions(plan))
     if not needs_isolation and harness in AGENTS_DIR_HARNESSES:
         active_agents = resolve_active_agents_harness(target, workflow_harnesses(plan), plan)
         needs_isolation = active_agents != harness

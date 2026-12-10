@@ -67,7 +67,7 @@ def validate_blueprint(blueprint: dict[str, Any]) -> None:
     """Validate a parsed SOP blueprint (blueprint.yaml), forbidding component definitions."""
     _validate_metadata(blueprint)
     for key in _BLUEPRINT_FORBIDDEN_KEYS:
-        if key in blueprint and blueprint[key] is not None:
+        if key in blueprint:
             raise WorkflowError(
                 f"blueprint.yaml must not contain '{key}'; component definitions belong in workflow-plan.yaml"
             )

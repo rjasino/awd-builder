@@ -87,6 +87,9 @@ class SopValidationTests(unittest.TestCase):
                 bad_bp[forbidden_key] = []
                 with self.assertRaises(WorkflowError):
                     validate_blueprint(bad_bp)
+                bad_bp[forbidden_key] = None
+                with self.assertRaises(WorkflowError):
+                    validate_blueprint(bad_bp)
 
         bad_step_bp = {
             **bp,

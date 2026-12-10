@@ -8,7 +8,7 @@ from typing import Any
 from ..core.constants import BLUEPRINT_FILE, PLAN_FILE
 from ..core.errors import WorkflowError
 from ..core.fs import load_yaml
-from .validation import validate_blueprint, validate_plan
+from .validation import _check_safe_relative_file, validate_blueprint, validate_plan
 
 
 def resolve_plan_file(target: Path | str, plan_arg: str | None = None) -> Path:
@@ -23,6 +23,7 @@ def resolve_blueprint_file(target: Path | str, blueprint_arg: str | None = None)
     """Resolve the SOP blueprint file, defaulting to blueprint.yaml."""
     target = Path(target)
     if blueprint_arg:
+        _check_safe_relative_file(blueprint_arg, "blueprint")
         return target / blueprint_arg
     return target / BLUEPRINT_FILE
 

@@ -44,6 +44,7 @@ def synthesize_workflow_plan(
             "blueprint has unresolved open_questions; resolve them before running scaffold init: "
             + "; ".join(open_questions)
         )
+    persist_approval = approve and not sop.get("blueprint_approved", False)
     if not sop.get("blueprint_approved", False):
         if approve:
             sop["blueprint_approved"] = True
@@ -96,4 +97,6 @@ def synthesize_workflow_plan(
     validate_plan(plan)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(yaml.safe_dump(plan, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    if persist_approval:
+        bp_path.write_text(yaml.safe_dump(blueprint, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return dest

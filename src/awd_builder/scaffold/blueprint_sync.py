@@ -117,8 +117,11 @@ def sync_blueprint(
     if not isinstance(updated, dict) or not isinstance(updated.get("sop"), dict):
         raise WorkflowError("generator output must be a blueprint YAML mapping with 'sop'")
 
-    updated["sop"]["sources"] = ingested["sources"]
-    updated["sop"]["blueprint_approved"] = False
+    updated_sop = updated["sop"]
+    updated = dict(plan)
+    updated["sop"] = updated_sop
+    updated_sop["sources"] = ingested["sources"]
+    updated_sop["blueprint_approved"] = False
     review_blueprint(updated, input_fn=input_fn, output_fn=output_fn, approve=approve, target=root)
 
     proposed_yaml = yaml.safe_dump(updated, sort_keys=False, allow_unicode=True)
