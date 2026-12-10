@@ -62,6 +62,15 @@ class BlueprintCliTests(unittest.TestCase):
             self.assertTrue(saved["sop"]["blueprint_approved"])
             self.assertEqual(len(saved["sop"]["steps"]), 2)
 
+            # When workflow-plan.yaml also exists, blueprint sync still targets blueprint.yaml
+            wf = root / "workflow-plan.yaml"
+            wf.write_text("name: hiring-flow\ngenerator: claude-code\nharnesses: [claude-code]\n", encoding="utf-8")
+            stdout3 = io.StringIO()
+            with contextlib.redirect_stdout(stdout3):
+                code3 = main(["blueprint", "sync", str(root)])
+            self.assertEqual(code3, 0)
+            self.assertIn("up to date", stdout3.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

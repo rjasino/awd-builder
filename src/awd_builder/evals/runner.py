@@ -5,12 +5,25 @@ from contextlib import contextmanager, redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from ..core.constants import AGENTS_DIR_HARNESSES, EVAL_HARNESS_NAMES
+from ..core.constants import (
+    AGENTS_DIR_HARNESSES,
+    CANONICAL_AGENTS,
+    CANONICAL_COMMANDS,
+    CANONICAL_SKILLS,
+    EVAL_HARNESS_NAMES,
+)
 from ..core.errors import WorkflowError
 from ..core.harnesses import resolve_active_agents_harness
 from ..core.process import run_agent, run_codex_eval
-from ..plan.exclusions import workflow_eval_exclusions, workflow_harnesses
+from ..plan.exclusions import (
+    is_eval_route_excluded,
+    workflow_eval_exclusions,
+    workflow_explicit_eval_exclusions,
+    workflow_harnesses,
+)
 from ..sync.engine import sync_workflow
+from ..sync.manifest import SYNC_MANIFEST, load_manifest, manifest_outputs
+from ..sync.outputs import is_component_excluded
 from .cases import parse_route
 from .components import populate_eval_workspace
 
@@ -54,10 +67,68 @@ def run_eval_harness(harness, prompt, target, timeout):
     )
 
 
+def _has_excluded_canonical_components(target, exclusions):
+    """Return True if any canonical component on disk matches `exclusions`."""
+    if not exclusions:
+        return False
+    target = Path(target)
+    agents_dir = target / CANONICAL_AGENTS
+    if agents_dir.is_dir() and any(
+        is_component_excluded("agent", src, exclusions) for src in agents_dir.glob("*.md")
+    ):
+        return True
+    commands_dir = target / CANONICAL_COMMANDS
+    if commands_dir.is_dir() and any(
+        is_component_excluded("command", src, exclusions) for src in commands_dir.glob("*.md")
+    ):
+        return True
+    skills_dir = target / CANONICAL_SKILLS
+    if skills_dir.is_dir() and any(
+        is_eval_route_excluded(f"skill/{skill_file.parent.name}", exclusions)
+        for skill_file in skills_dir.rglob("SKILL.md")
+    ):
+        return True
+    return False
+
+
+def _has_excluded_managed_outputs(target, exclusions):
+    """Return True if a sync-managed harness output matches an excluded route."""
+    if not exclusions:
+        return False
+    target = Path(target)
+    files = load_manifest(target / SYNC_MANIFEST)
+    for relative, output in manifest_outputs(target, files):
+        if not output.is_file():
+            continue
+        parts = Path(relative).parts
+        route = None
+        if "skills" in parts:
+            index = parts.index("skills")
+            if index + 1 < len(parts):
+                name = parts[index + 1]
+                if name.startswith("awd-agent-"):
+                    route = f"agent/{name[len('awd-agent-'):]}"
+                elif name.startswith("awd-command-"):
+                    route = f"command/{name[len('awd-command-'):]}"
+                else:
+                    route = f"skill/{name}"
+        elif "agents" in parts:
+            name = Path(relative).stem.removesuffix(".agent")
+            route = f"agent/{name}"
+        elif "commands" in parts or "prompts" in parts:
+            name = Path(relative).stem.removesuffix(".prompt")
+            route = f"command/{name}"
+        if route and is_eval_route_excluded(route, exclusions):
+            return True
+    return False
+
+
 @contextmanager
 def eval_runtime_workspace(target, plan, harness):
     """Run excluded-component or non-active-.agents evals in an isolated synced copy."""
-    needs_isolation = bool(workflow_eval_exclusions(plan))
+    needs_isolation = bool(workflow_explicit_eval_exclusions(plan)) or _has_excluded_canonical_components(
+        target, workflow_eval_exclusions(plan)
+    ) or _has_excluded_managed_outputs(target, workflow_eval_exclusions(plan))
     if not needs_isolation and harness in AGENTS_DIR_HARNESSES:
         active_agents = resolve_active_agents_harness(target, workflow_harnesses(plan), plan)
         needs_isolation = active_agents != harness

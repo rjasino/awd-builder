@@ -3,6 +3,7 @@
 from fnmatch import fnmatchcase
 
 from ..core.constants import (
+    DEFAULT_EXCLUDED_ROUTES,
     DEFAULT_EXTERNAL_SKILLS,
     EVAL_ROUTE_PATTERN,
     ITEM_KINDS,
@@ -44,14 +45,36 @@ def workflow_route_exclusions(plan, section):
     return tuple(exclusions)
 
 
+def _default_excluded_routes(plan):
+    """Return built-in default route exclusions (eval-creator and external skills)."""
+    external = workflow_external_skills(plan) if plan is not None else DEFAULT_EXTERNAL_SKILLS
+    routes = [*DEFAULT_EXCLUDED_ROUTES, *(f"skill/{skill}" for _, skill in external)]
+    return tuple(dict.fromkeys(routes))
+
+
+def _merge_exclusions(defaults, configured):
+    """Merge default and user-configured exclusion patterns without duplicates."""
+    return tuple(dict.fromkeys((*defaults, *configured)))
+
+
+def workflow_explicit_eval_exclusions(plan):
+    """Return user-configured canonical route patterns from `evals.exclude`."""
+    return workflow_route_exclusions(plan, "evals")
+
+
 def workflow_eval_exclusions(plan):
     """Return canonical route IDs excluded from this workflow's routing evals."""
-    return workflow_route_exclusions(plan, "evals")
+    return _merge_exclusions(_default_excluded_routes(plan), workflow_explicit_eval_exclusions(plan))
+
+
+def workflow_explicit_sync_exclusions(plan):
+    """Return user-configured canonical route patterns from `sync.exclude`."""
+    return workflow_route_exclusions(plan, "sync")
 
 
 def workflow_sync_exclusions(plan):
     """Return canonical route patterns excluded from syncing to harnesses."""
-    return workflow_route_exclusions(plan, "sync")
+    return _merge_exclusions(_default_excluded_routes(plan), workflow_explicit_sync_exclusions(plan))
 
 
 def workflow_external_skills(plan):

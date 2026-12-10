@@ -88,7 +88,15 @@ class HarnessPlanTests(unittest.TestCase):
         validate_plan(plan)
         self.assertEqual(
             workflow_eval_exclusions(plan),
-            ("skill/spec-kit", "skill/speckit-*", "skill/awd-*", "command/memory"),
+            (
+                "skill/eval-creator",
+                "skill/skill-creator",
+                "skill/command-creator",
+                "skill/spec-kit",
+                "skill/speckit-*",
+                "skill/awd-*",
+                "command/memory",
+            ),
         )
 
     def test_eval_exclusions_reject_invalid_or_duplicate_routes(self):
@@ -141,7 +149,15 @@ class HarnessPlanTests(unittest.TestCase):
         validate_plan(plan)
         self.assertEqual(
             workflow_sync_exclusions(plan),
-            ("skill/spec-kit", "skill/speckit-*", "agent/draft-?", "command/memory"),
+            (
+                "skill/eval-creator",
+                "skill/skill-creator",
+                "skill/command-creator",
+                "skill/spec-kit",
+                "skill/speckit-*",
+                "agent/draft-?",
+                "command/memory",
+            ),
         )
 
     def test_sync_exclusions_reject_invalid_or_duplicate_routes(self):

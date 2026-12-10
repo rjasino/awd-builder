@@ -2,10 +2,11 @@
 
 **Feature Branch**: `003-sop-ingest-blueprint-sync`  
 **Created**: 2026-12-05  
-**Status**: Draft  
+**Completed**: 2026-12-05  
+**Status**: Complete  
 **Input**: User description: "Smooth out the Layer 1 (SOP) to Layer 2 (Blueprint) transition so domain experts can supply existing standard operating procedure documents (text, Word documents, PDFs, or images), keep domain truth separate from structural blueprint definitions, persist clarifications back to the SOP layer, and reconcile SOP updates into reviewable blueprint diffs."
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Ingest Existing Multi-Format SOP Documents (Priority: P1)
 
@@ -62,7 +63,7 @@ When a domain expert updates one of their Layer 1 SOP documents (or adds a new a
 - What happens when none of the tracked SOP sources have changed since the last blueprint generation? The tool reports that the blueprint is already up to date with the SOP sources and makes no unnecessary changes.
 - What happens when an existing workflow uses the legacy plan filename without a separate blueprint file? The tool continues to load, validate, and run it seamlessly without requiring forced migration.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -77,14 +78,14 @@ When a domain expert updates one of their Layer 1 SOP documents (or adds a new a
 - **FR-009**: When SOP sources change, the system MUST generate a proposed blueprint update that preserves stable step identifiers and existing structural customizations where valid, present a reviewable diff, and require explicit author acceptance before downstream backend generation can proceed.
 - **FR-010**: System MUST validate all SOP source paths so unsafe or escaping paths cannot be recorded or read outside permitted boundaries.
 
-### Key Entities *(include if feature involves data)*
+### Key Entities _(include if feature involves data)_
 
 - **SOP Source Reference**: A tracked Layer 1 input artifact representing a domain SOP file (text, document, PDF, image, or companion clarifications file) with its safe relative path, media category, and content fingerprint.
 - **Clarification Record**: A resolved question-and-answer pair captured during SOP review and persisted in Layer 1 (either inside an editable SOP document or in a companion clarifications file).
 - **Workflow Blueprint**: The Layer 2 structural plan (supporting both the dedicated blueprint file and the backward-compatible workflow plan file) holding component architecture, step-to-component mappings, approval state, and tracked SOP source references.
 - **Blueprint Diff Proposal**: A human-reviewable comparison between the current Layer 2 blueprint and the proposed structural update resulting from Layer 1 SOP changes.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

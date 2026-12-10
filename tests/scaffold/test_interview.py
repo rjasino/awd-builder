@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from awd_builder.cli import main
 from awd_builder.core.errors import WorkflowError
-from awd_builder.plan.loader import load_plan
+from awd_builder.plan.loader import load_blueprint, load_plan
 from awd_builder.scaffold.interview import (
     collect_interview_answers,
     extract_yaml_text,
@@ -22,25 +22,22 @@ generator: claude-code
 harnesses:
   - claude-code
   - codex
-folders:
-  - docs
-  - orders
-agents:
-  - name: order-reviewer
-    description: Reviews incoming customer orders and checks payment status before fulfillment.
-    instructions: |
-      Check payment status using the payment-gate skill.
-      Ask for human approval before issuing refunds.
-skills:
-  - name: payment-gate
-    description: Verifies whether an order is paid and complete before fulfillment.
-    instructions: |
-      Confirm payment_status == paid. Block unpaid orders.
-commands:
-  - name: check-order
-    description: Check an order before fulfillment.
-    instructions: |
-      Review $ARGUMENTS using the payment-gate skill.
+sop:
+  summary: Triage customer orders before fulfillment.
+  trigger: Customer places an order.
+  actors:
+    - Order Reviewer
+  blueprint_approved: false
+  open_questions: []
+  steps:
+    - id: check-payment
+      title: Check Payment
+      responsibility: Verify payment status before fulfillment.
+      rules:
+        - Only paid orders proceed.
+      approvals:
+        - Human approval required before issuing refunds.
+      agent_required: false
 ```"""
 
 
@@ -90,7 +87,7 @@ class InterviewTests(unittest.TestCase):
             self.assertFalse((target / "workflow-plan.yaml").exists())
             self.assertIn("Triage incoming orders", buf.getvalue())
 
-    def test_run_interview_writes_validated_plan(self):
+    def test_run_interview_writes_validated_blueprint(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
             answers = collect_interview_answers(
@@ -105,10 +102,10 @@ class InterviewTests(unittest.TestCase):
             ):
                 dest = run_interview(target, answers=answers)
 
-            self.assertEqual(dest, target / "workflow-plan.yaml")
-            plan = load_plan(dest)
-            self.assertEqual(plan["name"], "order-triage")
-            self.assertEqual(plan["harnesses"], ["claude-code", "codex"])
+            self.assertEqual(dest, target / "blueprint.yaml")
+            bp = load_blueprint(dest)
+            self.assertEqual(bp["name"], "order-triage")
+            self.assertEqual(bp["harnesses"], ["claude-code", "codex"])
 
     def test_sop_interview_requires_generator_sop_mapping(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,7 +119,7 @@ class InterviewTests(unittest.TestCase):
             )
             with patch(
                 "awd_builder.scaffold.interview.run_agent",
-                return_value=(0, SAMPLE_GENERATED_YAML, ""),
+                return_value=(0, "name: policy-flow\ngenerator: claude-code\nharnesses:\n  - claude-code\n", ""),
             ):
                 with self.assertRaisesRegex(WorkflowError, "must include an 'sop' mapping"):
                     run_interview(target, answers=answers)
@@ -130,7 +127,7 @@ class InterviewTests(unittest.TestCase):
     def test_run_interview_refuses_overwrite_without_force(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
-            (target / "workflow-plan.yaml").write_text("name: existing\n", encoding="utf-8")
+            (target / "blueprint.yaml").write_text("name: existing\n", encoding="utf-8")
             answers = collect_interview_answers(goal="Anything", generator="claude-code")
             with self.assertRaises(WorkflowError):
                 run_interview(target, answers=answers, force=False)

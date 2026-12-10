@@ -19,6 +19,8 @@ from ..plan.exclusions import (
     component_sop_steps,
     components,
     is_route_excluded,
+    workflow_eval_exclusions,
+    workflow_explicit_sync_exclusions,
     workflow_external_skills,
     workflow_generator,
     workflow_harnesses,
@@ -80,11 +82,11 @@ def scaffold(plan, target, dry_run):
             (target / folder).mkdir(parents=True, exist_ok=True)
             print(f"  ok {folder}")
 
-    sync_exclusions = workflow_sync_exclusions(plan)
+    explicit_sync_exclusions = workflow_explicit_sync_exclusions(plan)
     external_skills = [
         (repo, skill)
         for repo, skill in workflow_external_skills(plan)
-        if not is_route_excluded(f"skill/{skill}", sync_exclusions)
+        if not is_route_excluded(f"skill/{skill}", explicit_sync_exclusions)
     ]
     if external_skills:
         print_step(f"External skills ({', '.join(skill for _, skill in external_skills)})")

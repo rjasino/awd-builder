@@ -111,6 +111,7 @@ DEFAULT_EXTERNAL_SKILLS = (
     ("anthropics/skills", "skill-creator"),
     ("softaworks/agent-toolkit", "command-creator"),
 )
+DEFAULT_EXCLUDED_ROUTES = ("skill/eval-creator",)
 
 CAPABILITY_LEVELS = ("native", "instruction", "partial", "unsupported")
 

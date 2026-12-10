@@ -8,5 +8,6 @@ dist/
 .agents
 .specify/*
 !.specify/memory/
+!.specify/bugs/
 .specify/memory/*
 !.specify/memory/constitution.md

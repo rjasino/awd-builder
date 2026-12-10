@@ -11,8 +11,8 @@ import yaml
 from ..core.errors import WorkflowError
 from ..core.process import run_agent
 from ..plan.exclusions import workflow_generator
-from ..plan.loader import load_plan, resolve_plan_file
-from ..plan.validation import validate_plan
+from ..plan.loader import load_blueprint, resolve_blueprint_file
+from ..plan.validation import validate_blueprint
 from .interview import INTERVIEW_TIMEOUT_SECONDS, extract_yaml_text, review_blueprint
 from .manifest import unified_diff_text
 from .prompts import build_blueprint_update_prompt
@@ -60,8 +60,8 @@ def sync_blueprint(
 ) -> bool:
     """Detect SOP drift and propose a reviewable Layer 2 blueprint diff. Return True if updated."""
     root = Path(target)
-    resolved_plan_path = Path(plan_path) if plan_path else resolve_plan_file(root)
-    plan = load_plan(resolved_plan_path)
+    resolved_plan_path = Path(plan_path) if plan_path else resolve_blueprint_file(root)
+    plan = load_blueprint(resolved_plan_path)
     sop = plan.get("sop")
     if not isinstance(sop, dict):
         raise WorkflowError(f"{resolved_plan_path} has no 'sop' section to synchronize")
@@ -117,8 +117,11 @@ def sync_blueprint(
     if not isinstance(updated, dict) or not isinstance(updated.get("sop"), dict):
         raise WorkflowError("generator output must be a blueprint YAML mapping with 'sop'")
 
-    updated["sop"]["sources"] = ingested["sources"]
-    updated["sop"]["blueprint_approved"] = False
+    updated_sop = updated["sop"]
+    updated = dict(plan)
+    updated["sop"] = updated_sop
+    updated_sop["sources"] = ingested["sources"]
+    updated_sop["blueprint_approved"] = False
     review_blueprint(updated, input_fn=input_fn, output_fn=output_fn, approve=approve, target=root)
 
     proposed_yaml = yaml.safe_dump(updated, sort_keys=False, allow_unicode=True)
@@ -126,7 +129,7 @@ def sync_blueprint(
     if diff:
         output_fn(diff)
 
-    validate_plan(updated)
+    validate_blueprint(updated)
     if not updated["sop"].get("blueprint_approved", False):
         output_fn("Blueprint proposal was not approved; existing blueprint was left unchanged.")
         return False

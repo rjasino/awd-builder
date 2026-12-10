@@ -10,11 +10,12 @@ from awd_builder.scaffold.sop_ingest import persist_clarifications
 
 
 class ClarificationWritebackTests(unittest.TestCase):
-    def test_persists_clarifications_into_editable_markdown_sop(self):
+    def test_persist_clarifications_keeps_markdown_sop_read_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             sop_md = root / "policy.md"
-            sop_md.write_text("# Refund Policy\nCheck order age.\n", encoding="utf-8")
+            original = "# Refund Policy\nCheck order age.\n"
+            sop_md.write_text(original, encoding="utf-8")
             sources = [{"path": "policy.md", "sha256": "0" * 64, "kind": "text"}]
 
             updated_sources = persist_clarifications(
@@ -22,14 +23,10 @@ class ClarificationWritebackTests(unittest.TestCase):
                 sources,
                 [{"question": "What is the auto-refund limit?", "answer": "$50"}],
             )
-            content = sop_md.read_text(encoding="utf-8")
-            self.assertIn("## Clarifications", content)
-            self.assertIn("What is the auto-refund limit?", content)
-            self.assertIn("$50", content)
-            self.assertEqual(len(updated_sources), 1)
-            self.assertNotEqual(updated_sources[0]["sha256"], "0" * 64)
+            self.assertEqual(sop_md.read_text(encoding="utf-8"), original)
+            self.assertEqual(updated_sources, sources)
 
-    def test_persists_clarifications_to_companion_file_for_binary_sop(self):
+    def test_review_blueprint_stores_clarifications_in_blueprint_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pdf = root / "hiring-sop.pdf"
@@ -63,13 +60,12 @@ class ClarificationWritebackTests(unittest.TestCase):
             )
             self.assertTrue(reviewed["sop"]["blueprint_approved"])
             self.assertEqual(pdf.read_bytes(), original_bytes)
-            companion = root / "hiring-sop.clarifications.md"
-            self.assertTrue(companion.is_file())
-            self.assertIn("VP of People", companion.read_text(encoding="utf-8"))
+            self.assertFalse((root / "hiring-sop.clarifications.md").exists())
             self.assertEqual(
-                [s["kind"] for s in reviewed["sop"]["sources"]],
-                ["pdf", "clarifications"],
+                reviewed["sop"]["clarifications"],
+                [{"question": "Who approves senior offers?", "answer": "VP of People"}],
             )
+            self.assertEqual([s["kind"] for s in reviewed["sop"]["sources"]], ["pdf"])
 
     def test_rejects_unsafe_source_path_before_writeback(self):
         with tempfile.TemporaryDirectory() as tmp:

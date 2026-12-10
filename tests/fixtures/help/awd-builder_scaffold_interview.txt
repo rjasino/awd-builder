@@ -26,7 +26,7 @@ options:
   --model MODEL         generator model
   --sop-file SOP_FILES  path to a plain-language, .docx, .pdf, or image SOP
                         file (repeatable)
-  --blueprint           write blueprint.yaml instead of workflow-plan.yaml
+  --blueprint           (deprecated no-op; always writes blueprint.yaml)
   --approve             mark the reviewed SOP blueprint as approved
   --force               overwrite an existing plan
   --dry-run             print the generated prompt and change nothing

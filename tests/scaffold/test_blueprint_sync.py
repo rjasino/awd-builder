@@ -20,6 +20,7 @@ def _write_blueprint(root: Path, sop_text: str) -> tuple[Path, Path]:
         "name": "hiring-flow",
         "generator": "claude-code",
         "harnesses": ["claude-code"],
+        "custom_metadata": "keep this",
         "sop": {
             "summary": "Hiring process.",
             "trigger": "Requisition opened.",
@@ -31,11 +32,9 @@ def _write_blueprint(root: Path, sop_text: str) -> tuple[Path, Path]:
                     "id": "shortlist",
                     "title": "Shortlist",
                     "responsibility": "Screen applicants.",
-                    "mapping": {"agents": ["screener"]},
                 }
             ],
         },
-        "agents": [{"name": "screener", "description": "Screen applicants.", "sop_steps": ["shortlist"]}],
     }
     bp_path = root / "blueprint.yaml"
     bp_path.write_text(yaml.safe_dump(plan, sort_keys=False), encoding="utf-8")
@@ -82,11 +81,7 @@ class BlueprintSyncTests(unittest.TestCase):
                     "id": "interview",
                     "title": "Technical Interview",
                     "responsibility": "Conduct technical interview.",
-                    "mapping": {"agents": ["interviewer"]},
                 }
-            )
-            updated_plan["agents"].append(
-                {"name": "interviewer", "description": "Conduct interview.", "sop_steps": ["interview"]}
             )
 
             outputs = []
@@ -107,6 +102,40 @@ class BlueprintSyncTests(unittest.TestCase):
             self.assertEqual(bp_path.read_text(encoding="utf-8"), original_yaml)
             self.assertTrue(saved["sop"]["blueprint_approved"])
             self.assertEqual(len(saved["sop"]["steps"]), 1)
+
+    def test_sync_blueprint_defaults_to_blueprint_yaml_and_leaves_workflow_plan_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sop_path, bp_path = _write_blueprint(root, "Step 1: Shortlist.")
+            wf_plan = root / "workflow-plan.yaml"
+            wf_plan.write_text("name: hiring-flow\ngenerator: claude-code\nharnesses: [claude-code]\n", encoding="utf-8")
+            sop_path.write_text("Step 1: Shortlist.\nStep 2: Offer.", encoding="utf-8")
+
+            updated_bp = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            updated_bp["name"] = "changed-name"
+            updated_bp["generator"] = "opencode"
+            updated_bp["harnesses"] = ["opencode"]
+            updated_bp["custom_metadata"] = "changed"
+            updated_bp["sop"]["steps"].append(
+                {"id": "offer", "title": "Offer", "responsibility": "Extend offer."}
+            )
+            with patch(
+                "awd_builder.scaffold.blueprint_sync.run_agent",
+                return_value=(0, yaml.safe_dump(updated_bp, sort_keys=False), ""),
+            ):
+                changed = sync_blueprint(root, approve=True, output_fn=lambda _: None)
+
+            self.assertTrue(changed)
+            saved_blueprint = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved_blueprint["name"], "hiring-flow")
+            self.assertEqual(saved_blueprint["generator"], "claude-code")
+            self.assertEqual(saved_blueprint["harnesses"], ["claude-code"])
+            self.assertEqual(saved_blueprint["custom_metadata"], "keep this")
+            self.assertEqual(
+                wf_plan.read_text(encoding="utf-8"),
+                "name: hiring-flow\ngenerator: claude-code\nharnesses: [claude-code]\n",
+            )
+            self.assertEqual(sop_path.read_text(encoding="utf-8"), "Step 1: Shortlist.\nStep 2: Offer.")
 
     def test_sync_preserves_clarifications_source_kind(self):
         with tempfile.TemporaryDirectory() as tmp:

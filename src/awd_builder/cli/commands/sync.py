@@ -10,7 +10,7 @@ from ...plan.exclusions import workflow_harnesses, workflow_sync_exclusions
 from ...plan.loader import load_plan, resolve_plan_file
 from ...scaffold.app import app_harnesses, load_app_plan
 from ...sync.capabilities import format_capability_report
-from ...sync.engine import ensure_canonical_layout, sync_workflow
+from ...sync.engine import ensure_canonical_layout, ensure_plan_folders, sync_workflow
 from ...sync.manifest import SYNC_MANIFEST, load_manifest, manifest_outputs
 from ...sync.outputs import build_outputs
 
@@ -34,6 +34,7 @@ def run(args):
             active_agents_harness = resolve_active_agents_harness(target, harnesses, plan)
             exclusions = workflow_sync_exclusions(plan)
         if args.dry_run:
+            ensure_plan_folders(target, plan.get("folders") or [], dry_run=True)
             ensure_canonical_layout(target, dry_run=True, exclusions=exclusions)
             outputs, warnings = build_outputs(
                 target,
@@ -57,6 +58,7 @@ def run(args):
         report = format_capability_report(harnesses, plan=plan)
         if report:
             print(report)
+        ensure_plan_folders(target, plan.get("folders") or [], dry_run=False)
         sync_workflow(
             target,
             harnesses,

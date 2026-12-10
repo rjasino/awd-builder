@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from ...core.errors import WorkflowError
-from ...plan.loader import resolve_plan_file
+from ...plan.loader import resolve_blueprint_file
 from ...scaffold.blueprint_sync import sync_blueprint
 
 
@@ -12,7 +12,7 @@ def run_sync(args):
     """Handle `awd-builder blueprint sync`."""
     target = Path(args.path).resolve()
     try:
-        plan_path = resolve_plan_file(target, args.plan)
+        plan_path = resolve_blueprint_file(target, args.plan)
         updated = sync_blueprint(
             target,
             plan_path=plan_path,

@@ -23,6 +23,7 @@ from awd_builder.evals import (  # noqa: E402
     save_results,
 )
 from awd_builder.evals.components import populate_eval_workspace as _populate_eval_workspace  # noqa: E402
+from awd_builder.evals.runner import eval_runtime_workspace  # noqa: E402
 from awd_builder.lib import WorkflowError, load_plan  # noqa: E402
 from awd_builder.sync import sync_workflow  # noqa: E402
 
@@ -306,7 +307,28 @@ class EvalResultTests(unittest.TestCase):
                 self.assertTrue((skills / "eval-creator/SKILL.md").is_file())
                 self.assertFalse((skills / "spec-kit/SKILL.md").exists())
                 plan_copy = load_plan(workspace / "workflow-plan.yaml")
-                self.assertEqual(plan_copy["evals"]["exclude"], ["skill/spec-kit", "skill/eval-creator"])
+                self.assertEqual(
+                    plan_copy["evals"]["exclude"],
+                    ["skill/eval-creator", "skill/skill-creator", "skill/command-creator", "skill/spec-kit"],
+                )
+
+    def test_eval_catalog_excludes_eval_creator_and_external_skills_by_default_but_keeps_memory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            for skill_name in ("eval-creator", "skill-creator", "command-creator", "workflow-memory"):
+                skill_file = target / f".awd-builder/canonical/skills/{skill_name}/SKILL.md"
+                skill_file.parent.mkdir(parents=True, exist_ok=True)
+                skill_file.write_text(
+                    f"---\nname: {skill_name}\ndescription: Skill {skill_name}\n---\n\nBody.\n",
+                    encoding="utf-8",
+                )
+            plan = load_plan(target / "workflow-plan.yaml")
+            routes = {f"{item['kind']}/{item['name']}" for item in load_canonical_components(target, plan)}
+            self.assertIn("skill/workflow-memory", routes)
+            self.assertNotIn("skill/eval-creator", routes)
+            self.assertNotIn("skill/skill-creator", routes)
+            self.assertNotIn("skill/command-creator", routes)
 
     def test_eval_exclusions_support_wildcards_in_catalog_and_workspace(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -486,7 +508,30 @@ class EvalResultTests(unittest.TestCase):
             self.assertEqual(result, 0)
             self.assertEqual(len(observed), 2)
             payload = json.loads((target / DEFAULT_RESULTS_FILE).read_text(encoding="utf-8"))
-            self.assertEqual(payload["eval_exclusions"], ["skill/spec-kit"])
+            self.assertEqual(
+                payload["eval_exclusions"],
+                ["skill/eval-creator", "skill/skill-creator", "skill/command-creator", "skill/spec-kit"],
+            )
+
+    def test_eval_run_isolates_when_excluded_harness_output_is_stale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            skill = target / ".awd-builder/canonical/skills/eval-creator/SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text(
+                "---\nname: eval-creator\ndescription: Creates routing evals\n---\n\nCreate evals.\n",
+                encoding="utf-8",
+            )
+            plan = load_plan(target / "workflow-plan.yaml")
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["opencode"])
+            skill.unlink()
+            skill.parent.rmdir()
+
+            with eval_runtime_workspace(target, plan, "opencode") as workspace:
+                self.assertNotEqual(workspace.resolve(), target.resolve())
+                self.assertFalse((workspace / ".opencode/skills/eval-creator/SKILL.md").exists())
 
     def test_codex_fallback_skill_route_is_normalized_to_canonical_command(self):
         with tempfile.TemporaryDirectory() as temp:
