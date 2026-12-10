@@ -261,7 +261,12 @@ class MemoryScaffoldTests(unittest.TestCase):
                     scaffold(plan, target, dry_run=False)
 
                 agent.assert_called_once()
-                sync.assert_called_once_with(target, [generator], active_agents_harness=generator)
+                sync.assert_called_once_with(
+                    target,
+                    [generator],
+                    active_agents_harness=generator,
+                    exclusions=("skill/eval-creator", "skill/skill-creator", "skill/command-creator"),
+                )
                 self.assertTrue((target / CANONICAL_AGENTS / "planner.md").is_file())
 
 

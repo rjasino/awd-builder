@@ -58,7 +58,10 @@ class EnhanceTests(unittest.TestCase):
         self.assertEqual(call[1]["model"], "opencode/test-model")
         self.assertTrue(call[1]["write"])
         sync_workflow.assert_called_once_with(
-            self.target.resolve(), ["opencode", "claude-code"], active_agents_harness="opencode"
+            self.target.resolve(),
+            ["opencode", "claude-code"],
+            active_agents_harness="opencode",
+            exclusions=("skill/eval-creator", "skill/skill-creator", "skill/command-creator"),
         )
 
     @patch("awd_builder.sync.enhance.sync_workflow")

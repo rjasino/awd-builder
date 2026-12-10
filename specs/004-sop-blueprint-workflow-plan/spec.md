@@ -3,12 +3,13 @@
 **Feature Branch**: `004-sop-blueprint-workflow-plan`
 
 **Created**: 2026-12-05
+**Completed**: 2026-12-05
 
-**Status**: Draft
+**Status**: Complete
 
 **Input**: User description: "read docs/plans/sop-blueprint-to-workflow-plan.md"
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Extract Domain-Only SOP Blueprint Without Component Implementation (Priority: P1)
 
@@ -96,7 +97,7 @@ A user without external SOP documents runs `awd-builder scaffold interview` inte
 - What happens when a user passes the legacy `--blueprint` flag to `awd-builder scaffold interview`? The flag is handled gracefully as a deprecated no-op (or warns clearly) while still writing `blueprint.yaml`.
 - What happens when `awd-builder blueprint sync` is run in a project without `blueprint.yaml`? The command fails cleanly with guidance to run `awd-builder scaffold interview` first.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -113,14 +114,14 @@ A user without external SOP documents runs `awd-builder scaffold interview` inte
 - **FR-009**: `awd-builder scaffold run`, `sync`, `switch`, and `evals` MUST resolve and validate `workflow-plan.yaml` by default instead of auto-preferring `blueprint.yaml`.
 - **FR-010**: CLI help text, next-step guidance messages, and user documentation (`README.md`) MUST reflect the 3-step pipeline (`scaffold interview` → `scaffold init` → `scaffold run`).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities _(include if feature involves data)_
 
 - **SOP Source (Layer 1)**: External domain-expert documents (Markdown, text, Word, PDF, images) treated as strictly read-only inputs.
 - **SOP Blueprint (`blueprint.yaml`)**: Structured domain-facing extraction of the SOP containing workflow metadata (`name`, `generator`, `harnesses`, `model`) and the `sop` section (`summary`, `trigger`, `actors`, `sources`, `open_questions`, `clarifications`, `steps`), with no agentic component definitions.
 - **Workflow Plan (`workflow-plan.yaml`)**: Agentic workflow structure derived from `blueprint.yaml` (or a starter template) containing `agents`, `skills`, `commands`, `scripts`, `gates`, `evals`, and `sync` configuration.
 - **Canonical Workflow & Harness Outputs (Layer 3)**: Runnable agent, skill, command, script, and gate files generated from `workflow-plan.yaml` and synced to target agent harnesses.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

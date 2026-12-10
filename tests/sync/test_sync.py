@@ -592,6 +592,45 @@ class SyncTests(unittest.TestCase):
                 self.assertEqual(cli_main(["switch", "pi", str(target)]), 0)
             self.assertFalse((target / ".pi/prompts/review.md").exists())
 
+    def test_sync_creates_missing_plan_folders_and_excludes_helper_skills_by_default(self):
+        from awd_builder.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            for skill_name in ("eval-creator", "skill-creator", "command-creator"):
+                skill_dir = target / CANONICAL_SKILLS / skill_name
+                skill_dir.mkdir(parents=True, exist_ok=True)
+                (skill_dir / "SKILL.md").write_text(
+                    f"---\nname: {skill_name}\ndescription: Helper {skill_name}\n---\n\nBody.\n",
+                    encoding="utf-8",
+                )
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code]\n"
+                "folders:\n"
+                "  - inputs\n"
+                "  - reports/weekly\n",
+                encoding="utf-8",
+            )
+
+            dry_out = StringIO()
+            with redirect_stdout(dry_out):
+                self.assertEqual(cli_main(["sync", str(target), "--dry-run"]), 0)
+            self.assertIn("Would create folder: inputs", dry_out.getvalue())
+            self.assertIn("Would create folder: reports/weekly", dry_out.getvalue())
+            self.assertFalse((target / "inputs").exists())
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+            self.assertTrue((target / "inputs").is_dir())
+            self.assertTrue((target / "reports/weekly").is_dir())
+            self.assertTrue((target / ".claude/skills/workflow-memory/SKILL.md").is_file())
+            self.assertFalse((target / ".claude/skills/eval-creator").exists())
+            self.assertFalse((target / ".claude/skills/skill-creator").exists())
+            self.assertFalse((target / ".claude/skills/command-creator").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

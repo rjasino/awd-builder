@@ -2,7 +2,7 @@
 
 Audience: contributors who want to understand how the code works before changing or restructuring it. For installation and day-to-day usage, see the [README](../README.md). For known problems and refactoring ideas, see [improvement-opportunities.md](improvement-opportunities.md).
 
-Documented against version `0.3.0` (`src/awd_builder/__init__.py`). Verified by running the test suite (`python -m unittest discover -s tests`, 107 tests).
+Documented against version `0.4.1` (`src/awd_builder/__init__.py`). Verified by running the test suite (`python -m unittest discover -s tests -t .`, 193 tests).
 
 ---
 
@@ -25,7 +25,8 @@ Key vocabulary:
 
 | Term | Meaning |
 | --- | --- |
-| **Plan** | `workflow-plan.yaml` (workflow) or `app-workflow-plan.yaml` (Spec Kit app). User-authored YAML. |
+| **Blueprint** | `blueprint.yaml`. Domain-only SOP extraction produced by `scaffold interview` and reconciled by `blueprint sync`. |
+| **Plan** | `workflow-plan.yaml` (workflow, synthesized from `blueprint.yaml` or `--template`) or `app-workflow-plan.yaml` (Spec Kit app). |
 | **Canonical** | The harness-neutral Markdown source of truth in `.awd-builder/canonical/{agents,skills,commands}`. |
 | **Generator** | The CLI used to *author* canonical files: `claude-code`, `opencode`, `codex`, `antigravity`. |
 | **Harness** | An output target the workflow is synced to: `opencode`, `claude-code`, `codex`, `github-copilot`, `pi`, `cursor`, `antigravity`. |
@@ -75,20 +76,23 @@ awd-builder/
 
 ## 3. Entry point and command surface
 
-`cli.py: build_parser()` creates one `argparse` parser and lets each module add its own sub-parser through a `register(subparsers)` function. Every action sets `set_defaults(func=...)`; `main()` calls `args.func(args)` and returns its exit code.
+`cli/main.py: build_parser()` creates one `argparse` parser and lets each command module in `cli/commands/` add its own sub-parser through a `register(subparsers)` function. Every action sets `set_defaults(func=...)`; `main()` calls `args.func(args)` and returns its exit code.
 
 Special case in `main()`: the legacy form `awd-builder evals <project>` is rewritten to `evals run <project>` unless the second token is `init`, `run`, `diagnose`, `-h`, `--help`.
 
 | Command | Module / function | Purpose |
 | --- | --- | --- |
-| `scaffold init [path] [--force]` | `scaffold.run_init` | Copy `workflow-plan.template.yaml` to the project. |
-| `scaffold run [path] [--plan] [--dry-run]` | `scaffold.run` -> `scaffold.scaffold` | Create folders, install helper skills, author components with the generator, sync. |
-| `app init` / `app run` | `app.run_init` / `app.run` | Same pattern for a Spec Kit application. |
-| `sync [path] [--plan] [--force] [--dry-run] [--reset]` | `sync.run` -> `sync.sync_workflow` | Project canonical files to harness outputs. |
-| `switch <harness> [path] [--plan] [--force] [--dry-run]` | `switch.run` | Change the active `.agents/` harness, then `sync --reset`. |
-| `enhance --file F --instructions M [path]` | `enhance.run` | Ask the generator to edit one canonical file, then sync. |
-| `overrides --harness H --agent A` | `overrides.init` | Write a commented starter override YAML. |
-| `evals init` / `evals run --harness H` / `evals diagnose` | `evals.init` / `run` / `diagnose` | Generate cases, run routing tests, analyze failures. |
+| `scaffold interview [path] [--sop-file]` | `cli.commands.scaffold.run_interview_cmd` | Extract a domain-only SOP `blueprint.yaml` from SOP files or Q&A. |
+| `blueprint sync [path]` | `cli.commands.blueprint.run_sync` | Detect SOP source drift and update `blueprint.yaml`'s `sop:` section. |
+| `scaffold init [path] [--force]` | `cli.commands.scaffold.run_init` | Synthesize `workflow-plan.yaml` from `blueprint.yaml` or a `--template` preset. |
+| `scaffold run [path] [--plan] [--dry-run]` | `cli.commands.scaffold.run` -> `scaffold.workflow.scaffold` | Create folders, install helper skills, author components with the generator, sync. |
+| `app init` / `app run` | `cli.commands.app.run_init` / `run` | Same pattern for a Spec Kit application. |
+| `sync [path] [--plan] [--force] [--dry-run] [--reset]` | `cli.commands.sync.run` -> `sync.engine.sync_workflow` | Ensure planned folders and project canonical files to harness outputs. |
+| `switch <harness> [path] [--plan] [--force] [--dry-run]` | `cli.commands.switch.run` | Change the active `.agents/` harness, then `sync --reset`. |
+| `enhance --file F --instructions M [path]` | `cli.commands.enhance.run` | Ask the generator to edit one canonical file, then sync. |
+| `overrides --harness H --agent A` | `cli.commands.overrides.run` | Write a commented starter override YAML. |
+| `evals init` / `evals run --harness H` / `evals diagnose` | `cli.commands.evals` | Generate cases, run routing/outcome tests, analyze failures. |
+| `runs` | `cli.commands.runs` | Log and summarize workflow run traces. |
 
 **Conventions shared by every command handler**
 
@@ -99,9 +103,9 @@ Special case in `main()`: the legacy form `awd-builder evals <project>` is rewri
 
 ---
 
-## 4. `lib.py`: shared foundation
+## 4. `core/` & `plan/`: shared foundation
 
-`lib.py` is a grab-bag with five distinct responsibilities (candidates for splitting; see the improvement doc).
+Shared constants, errors, filesystem/process helpers, and state live in `core/`, while `blueprint.yaml` / `workflow-plan.yaml` loading, validation, and exclusion helpers live in `plan/` (with `lib.py` kept as a deprecated compatibility shim).
 
 ### 4.1 Constants and registries
 
@@ -120,7 +124,7 @@ Special case in `main()`: the legacy form `awd-builder evals <project>` is rewri
   | `AGENTS_DIR_HARNESSES` | antigravity, opencode, codex, github-copilot, pi | Harnesses that read the shared `.agents/` dir |
   | `HARNESS_ALIASES` | `agy` -> `antigravity` | CLI input normalization |
 
-- `ANTIGRAVITY_AGENT_MODELS = (inherit, flash, pro)`; `DEFAULT_EXTERNAL_SKILLS` = `skill-creator` (anthropics/skills) and `command-creator` (softaworks/agent-toolkit).
+- `ANTIGRAVITY_AGENT_MODELS = (inherit, flash, pro)`; `DEFAULT_EXTERNAL_SKILLS` = `skill-creator` (anthropics/skills) and `command-creator` (softaworks/agent-toolkit); `DEFAULT_EXCLUDED_ROUTES = ("skill/eval-creator",)`.
 
 ### 4.2 Plan validation
 
@@ -129,7 +133,7 @@ Special case in `main()`: the legacy form `awd-builder evals <project>` is rewri
 1. `name` present; `harnesses` valid, non-empty, unique (legacy `tool:` is accepted and mapped to one harness *and* the generator).
 2. `generator` in `GENERATOR_NAMES` (defaults to `tool`, then `claude-code`).
 3. `default_harness` (optional) must be in `harnesses` (aliases normalized).
-4. `evals.exclude`, `sync.exclude` (`workflow_route_exclusions`), `external_skills` (`workflow_external_skills`).
+4. `evals.exclude`, `sync.exclude` (`workflow_route_exclusions`), `external_skills` (`workflow_external_skills`). `workflow_eval_exclusions` and `workflow_sync_exclusions` merge `_default_excluded_routes(plan)` (`DEFAULT_EXCLUDED_ROUTES` + `skill/<external_skill>`) with explicit exclusions (`workflow_explicit_eval_exclusions` / `workflow_explicit_sync_exclusions`), while `workflow-memory` and `/memory` remain included.
 5. Top-level `model`: OpenCode generator requires `provider/model[#variant]`, others any non-empty string.
 6. `folders`: relative, no `..`.
 7. `agents` / `skills` / `commands`: each entry needs `name` (kebab-case, unique across all kinds) and `description`; `model` is allowed on agents only and is checked against OpenCode and Antigravity formats when those harnesses are targeted.
@@ -243,7 +247,7 @@ Main building blocks:
 
 - **Inventory**: `load_canonical_components` scans canonical agents, skills (`**/SKILL.md`, ID = directory name) and commands, applies `evals.exclude`, ignores sync-generated fallback skills, and rejects duplicate routes. Descriptions come from frontmatter; agents/skills require one.
 - **Isolation**: `_populate_eval_workspace` builds a temp directory with only eval-visible canonical files plus a *sanitized* plan (`name`, `generator`, `harnesses`, `evals.exclude` only; the plan's component lists are intentionally dropped because they can be stale). It refuses symlinks. Used by `init` (includes `skill/eval-creator`), `diagnose`, and `run`.
-- **Runtime workspace** (`eval_runtime_workspace`): `evals run` executes in the real project unless isolation is needed (exclusions configured, or the harness reads `.agents/` but is not the active `.agents/` harness). In that case it syncs only the chosen harness into a temp copy (stdout suppressed) and runs there.
+- **Runtime workspace** (`eval_runtime_workspace`): `evals run` executes in the real project unless isolation is needed (`workflow_explicit_eval_exclusions(plan)` is non-empty, `_has_excluded_canonical_components` finds canonical files on disk matching `workflow_eval_exclusions(plan)`, or the harness reads `.agents/` but is not the active `.agents/` harness). In that case it syncs only the chosen harness into a temp copy (stdout suppressed) and runs there.
 - **Prompting**: `ROUTING_PROMPT` includes the catalog and the request and demands a single `ROUTE: kind/name` or `ROUTE: none` line. `parse_route` takes the **last** regex match. `_fallback_route_aliases` maps `skill/awd-agent-x` -> `agent/x` and `skill/awd-command-x` -> `command/x` so fallback skills are scored as their canonical route.
 - **Case validation** (`load_cases`): non-empty `cases`; unique ids; non-empty prompt; `expected` matches `EXPECTED_PATTERN` and exists in the catalog (or `none`).
 - **Results**: `save_results` writes `evals/results.json` (format `awd-builder-routing-eval-results`, version 1, SHA-256 snapshots of each component and of the eval file); `save_summary` writes `evals/results.md` with failure analysis and a case table.
@@ -330,7 +334,7 @@ Antigravity, OpenCode, Codex, GitHub Copilot and Pi all read the shared `.agents
 
 ### 6.7 `sync.run` and plan type
 
-`sync.run` selects the plan loader by **file name**: if the plan basename is `app-workflow-plan.yaml` it uses `app.load_app_plan`/`app_harnesses`, otherwise `load_plan`. `switch.run` repeats the same branch.
+`sync.run` selects the plan loader by **file name**: if the plan basename is `app-workflow-plan.yaml` it uses `app.load_app_plan`/`app_harnesses`, otherwise `load_plan`. Before syncing, `ensure_plan_folders` creates any missing `folders` declared in `workflow-plan.yaml` (or previews them on `--dry-run`). `switch.run` repeats the same plan-loader branch.
 
 ---
 

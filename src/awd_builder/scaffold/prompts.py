@@ -1,5 +1,7 @@
 """Prompt construction and output formatting for workflow scaffolding."""
 
+from typing import Any
+
 from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
@@ -31,7 +33,10 @@ def build_prompt(kind, item, tool_name=None, agent_model=None):
     """Build the generator prompt and target relative path for a workflow component."""
     name = str(item["name"])
     description = str(item["description"]).strip()
-    instructions = str(item.get("instructions") or "").strip() or "(none given; derive the details from the description)"
+    instructions = (
+        str(item.get("instructions") or "").strip()
+        or "(none given; derive the details from the description)"
+    )
     rel_path = item_path(kind, name, None)
     rules = (
         f"Write exactly one file: {rel_path}\n"
@@ -41,9 +46,13 @@ def build_prompt(kind, item, tool_name=None, agent_model=None):
     )
 
     if kind == "agent":
-        model_hint = f' Set its `model` frontmatter field to exactly "{agent_model}".' if agent_model else ""
+        model_hint = (
+            f' Set its `model` frontmatter field to exactly "{agent_model}".'
+            if agent_model
+            else ""
+        )
         body = (
-            f'Using the skill-creator skill\'s guidance on writing clear, well-scoped instructions, '
+            f"Using the skill-creator skill's guidance on writing clear, well-scoped instructions, "
             f'create one reusable agent named "{name}".\n\n'
             f"{AGENT_FORMAT_HINTS['canonical']}{model_hint}\n\n"
             "Tell the agent to consult the `workflow-memory` skill when relevant. "
@@ -81,7 +90,9 @@ def build_sop_blueprint_prompt(answers):
     binary_refs = answers.get("sop_binary_refs") or []
     binary_section = ""
     if binary_refs:
-        refs_lines = "\n".join(f"- {ref['path']} ({ref['kind']})" for ref in binary_refs)
+        refs_lines = "\n".join(
+            f"- {ref['path']} ({ref['kind']})" for ref in binary_refs
+        )
         binary_section = (
             "\nAdditional visual/binary SOP files to inspect in the workspace:\n"
             f"{refs_lines}\n"
@@ -137,7 +148,9 @@ def build_blueprint_update_prompt(current_yaml, ingested):
     binary_refs = ingested.get("binary_refs") or []
     binary_section = ""
     if binary_refs:
-        refs_lines = "\n".join(f"- {ref['path']} ({ref['kind']})" for ref in binary_refs)
+        refs_lines = "\n".join(
+            f"- {ref['path']} ({ref['kind']})" for ref in binary_refs
+        )
         binary_section = f"\nVisual/binary SOP files to inspect:\n{refs_lines}\n"
     return (
         "Update the existing `blueprint.yaml` SOP blueprint to reflect the current Layer 1 SOP sources.\n"
@@ -165,7 +178,9 @@ def build_workflow_plan_from_blueprint_prompt(
     harnesses = blueprint.get("harnesses") or ["claude-code"]
     harnesses_yaml = "\n".join(f"  - {h}" for h in harnesses)
     model_line = f"model: {blueprint['model']}\n" if blueprint.get("model") else ""
-    sop_yaml = yaml.safe_dump({"sop": blueprint.get("sop") or {}}, sort_keys=False, allow_unicode=True)
+    sop_yaml = yaml.safe_dump(
+        {"sop": blueprint.get("sop") or {}}, sort_keys=False, allow_unicode=True
+    )
     return (
         "Translate the following approved SOP blueprint (`blueprint.yaml`) into a runnable "
         "`workflow-plan.yaml` agentic workflow structure.\n"

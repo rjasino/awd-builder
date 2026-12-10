@@ -98,6 +98,31 @@ def _validate_sync_destination(target, destination):
             raise WorkflowError(f"sync target escapes project directory: {destination}") from error
 
 
+def ensure_plan_folders(target, folders, *, dry_run=False):
+    """Create any missing project folders declared in the workflow plan."""
+    target = Path(target).resolve()
+    created = []
+    for folder in dict.fromkeys(folders or ()):
+        if not isinstance(folder, str) or not folder.strip():
+            continue
+        destination = target / folder
+        _validate_sync_destination(target, destination)
+        if destination.exists():
+            if not destination.is_dir():
+                raise WorkflowError(f"planned folder path exists and is not a directory: {folder}")
+            continue
+        if dry_run:
+            print(f"Would create folder: {folder}")
+        else:
+            try:
+                destination.mkdir(parents=True, exist_ok=True)
+            except OSError as error:
+                raise WorkflowError(f"could not create planned folder {destination}: {error}") from error
+            print(f"  created folder {folder}")
+        created.append(folder)
+    return created
+
+
 def sync_workflow(
     target, harnesses, *, force=False, reset=False, active_agents_harness=None, exclusions=()
 ):

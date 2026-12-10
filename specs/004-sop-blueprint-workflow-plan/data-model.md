@@ -64,13 +64,14 @@ Represents the agentic workflow architecture derived from `blueprint.yaml` (or a
 | `default_harness` | `string` | No | Default harness |
 | `model` | `string` | No | Optional generator model |
 | `blueprint` | `string` | No | Lightweight provenance path (e.g., `blueprint.yaml`) when synthesized from a blueprint |
+| `folders` | `list[string]` | No | Relative project folders created by `scaffold run` and ensured by `sync` |
 | `agents` | `list[mapping]` | No* | Agent definitions (`name`, `description`, optional `model`, `sop_steps`) |
 | `skills` | `list[mapping]` | No* | Skill definitions (`name`, `description`, optional `sop_steps`) |
 | `commands` | `list[mapping]` | No* | Command definitions (`name`, `description`, optional `sop_steps`) |
 | `scripts` | `list[mapping]` | No | Deterministic script definitions (optional `sop_steps`) |
 | `gates` | `list[mapping]` | No | Gate definitions (optional `sop_steps`) |
-| `evals` | `mapping` | No | Eval configuration (`exclude`, etc.) |
-| `sync` | `mapping` | No | Sync configuration (`exclude`, `external_skills`) |
+| `evals` | `mapping` | No | Eval configuration (`exclude`, etc.; `skill/eval-creator` and configured `external_skills` are excluded by default) |
+| `sync` | `mapping` | No | Sync configuration (`exclude`, `external_skills`; `skill/eval-creator` and configured `external_skills` are excluded by default) |
 
 *\*At least one component (`agents`, `skills`, or `commands`) is expected in a runnable `workflow-plan.yaml`.*
 **`sop:` section**: Omitted from `workflow-plan.yaml` (lives exclusively in `blueprint.yaml`).

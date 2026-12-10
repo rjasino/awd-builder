@@ -128,7 +128,7 @@ The top-level `model` is **not** copied into generated agents. To set a model fo
 
 #### Excluding components from sync (`sync.exclude`)
 
-To keep draft or third-party components out of synced harness outputs, add canonical routes or `*` / `?` wildcard patterns under `sync.exclude`:
+To keep draft or third-party components out of synced harness outputs, add canonical routes or `*` / `?` wildcard patterns under `sync.exclude` (`skill/eval-creator` and configured `external_skills` are already excluded by default, while `workflow-memory` and `/memory` remain included):
 
 ```yaml
 sync:
@@ -138,7 +138,7 @@ sync:
     - command/internal
 ```
 
-If you add an already-synced component to `sync.exclude` later, run `awd-builder sync --reset` to remove its previously synced target files.
+If you add an already-synced component to `sync.exclude` later, run `awd-builder sync --reset` to remove its previously synced target files. `awd-builder sync` also ensures any missing `folders` declared in `workflow-plan.yaml` exist (or previews them with `--dry-run`).
 
 #### Customizing helper skills (`external_skills`)
 
@@ -272,14 +272,13 @@ Routing evals test whether a target harness routes user prompts to the expected 
 
    This writes `evals/routing.yaml`. Use `--dry-run` to preview the prompt or `--force` to overwrite an existing `evals/routing.yaml`.
 
-   To exclude non-workflow components (such as helper skills) from eval generation and runs, add them to `workflow-plan.yaml`:
+   To exclude additional non-workflow components from eval generation and runs (`skill/eval-creator` and configured `external_skills` are excluded by default), add them to `workflow-plan.yaml`:
 
    ```yaml
    evals:
      exclude:
        - skill/speckit-*
        - skill/awd-*
-       - skill/eval-creator
    ```
 
 2. **Run routing evals** against a supported eval harness (`opencode`, `claude-code`, `codex`, or `antigravity`):
