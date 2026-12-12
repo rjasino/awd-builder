@@ -182,7 +182,8 @@ Re-running `awd-builder scaffold run` is safe: it only generates missing compone
 
 | What you want to change | Where to edit | Next command |
 | --- | --- | --- |
-| Prompts, instructions, skill content, script logic, or gate rules | `.awd-builder/canonical/` (or `awd-builder enhance`) | `awd-builder sync` |
+| Prompts, instructions, or skill content | `.awd-builder/canonical/` (or `awd-builder enhance`) | `awd-builder sync` |
+| Script logic or gate rules | `.awd-builder/canonical/scripts/` or `.awd-builder/canonical/gates/` | `awd-builder sync` |
 | New components, harnesses, `default_harness`, or `sync.exclude` | `workflow-plan.yaml` | `awd-builder scaffold run` (new items) / `awd-builder sync` (`--reset` to remove stale outputs) |
 | Underlying SOP steps, business rules, approvals, or exceptions | Source SOP files or `blueprint.yaml` | `awd-builder blueprint sync` (if SOP changed), then update `workflow-plan.yaml` and re-sync |
 
