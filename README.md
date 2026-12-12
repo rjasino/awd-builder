@@ -173,8 +173,20 @@ Canonical source files live under:
 - `.awd-builder/canonical/agents/`
 - `.awd-builder/canonical/skills/`
 - `.awd-builder/canonical/commands/`
+- `.awd-builder/canonical/scripts/`
+- `.awd-builder/canonical/gates/`
 
-Re-running `awd-builder scaffold run` is safe: it only generates missing components and leaves existing canonical files untouched. To regenerate a component from scratch, delete its canonical file and re-run `scaffold run`.
+Re-running `awd-builder scaffold run` is safe: it only generates missing components and leaves existing canonical files untouched (preserving manual edits tracked in `.awd-builder/canonical-manifest.json`). To regenerate a component from scratch, delete its canonical file and re-run `scaffold run`.
+
+#### Where to make changes after testing
+
+| What you want to change | Where to edit | Next command |
+| --- | --- | --- |
+| Prompts, instructions, skill content, script logic, or gate rules | `.awd-builder/canonical/` (or `awd-builder enhance`) | `awd-builder sync` |
+| New components, harnesses, `default_harness`, or `sync.exclude` | `workflow-plan.yaml` | `awd-builder scaffold run` (new items) / `awd-builder sync` (`--reset` to remove stale outputs) |
+| Underlying SOP steps, business rules, approvals, or exceptions | Source SOP files or `blueprint.yaml` | `awd-builder blueprint sync` (if SOP changed), then update `workflow-plan.yaml` and re-sync |
+
+Avoid editing generated files inside harness folders (`.claude/`, `.opencode/`, `.agents/`, etc.) directly—those are overwritten or flagged as conflicts by `sync`.
 
 #### Enhancing a file from a Markdown plan
 
@@ -364,7 +376,14 @@ gates:
     on_fail: block
 ```
 
-`scaffold run` creates starter scripts under `.awd-builder/canonical/scripts/<name>/` and gate definitions under `.awd-builder/canonical/gates/`. During `sync`, matching agents and commands receive a `## Mandatory Gates` section, and harnesses without native pre-execution hooks surface a sync warning.
+`scaffold run` creates starter scripts under `.awd-builder/canonical/scripts/<name>/` (`spec.yaml` and `run.py` / `run.sh` / `run.js`) and gate definitions under `.awd-builder/canonical/gates/<name>.yaml`.
+
+**How scripts and gates are integrated and triggered:**
+
+- `sync` does **not** copy `scripts/` or `gates/` folders into harness directories (`.claude/`, `.opencode/`, `.agents/`, etc.).
+- Instead, `sync` matches each gate's `applies_to` patterns against `agent/<name>` and `command/<name>` routes (gates targeting `skill/<name>` are not injected) and appends a `## Mandatory Gates` section directly into the rendered agent/command files (or `awd-agent-*` / `awd-command-*` skill fallbacks).
+- At runtime, the agent or command triggers the script in `.awd-builder/canonical/scripts/<name>/` with JSON on `stdin` (or requests explicit user approval for `approval` gates) according to the `when` (`before` / `after`) and `on_fail` (`block` / `escalate`) rules.
+- Harnesses that rely on prompt-level enforcement rather than native hooks surface a warning during `sync`.
 
 ---
 
@@ -401,7 +420,7 @@ gates:
 <project>/
 ├── workflow-plan.yaml                 # Your workflow plan (or app-workflow-plan.yaml)
 ├── .awd-builder/
-│   ├── canonical/{agents,skills,commands}/  # Canonical source of truth (edit & commit)
+│   ├── canonical/{agents,skills,commands,scripts,gates}/  # Canonical source of truth (edit & commit)
 │   ├── overrides/<harness>/agents/    # Per-harness agent metadata overrides (commit)
 │   ├── sync-manifest.json             # Tracks generated files for conflict detection
 │   ├── state.json                     # Active .agents/ harness (gitignored)

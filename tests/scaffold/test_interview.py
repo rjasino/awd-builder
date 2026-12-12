@@ -11,6 +11,7 @@ from awd_builder.cli import main
 from awd_builder.core.errors import WorkflowError
 from awd_builder.plan.loader import load_blueprint, load_plan
 from awd_builder.scaffold.interview import (
+    _ask,
     collect_interview_answers,
     extract_yaml_text,
     run_interview,
@@ -131,6 +132,60 @@ class InterviewTests(unittest.TestCase):
             answers = collect_interview_answers(goal="Anything", generator="claude-code")
             with self.assertRaises(WorkflowError):
                 run_interview(target, answers=answers, force=False)
+
+    def test_collect_interview_answers_interactive_labels_and_inline_prompt(self):
+        responses = iter([
+            "Triage customer orders before shipping",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+        ])
+        out = io.StringIO()
+        seen_prompts = []
+
+        def fake_input(prompt):
+            seen_prompts.append(prompt)
+            return next(responses)
+
+        answers = collect_interview_answers(
+            input_fn=fake_input,
+            output_fn=lambda msg: out.write(msg + "\n"),
+        )
+        rendered = out.getvalue()
+        self.assertEqual(answers["name"], "triage-customer-orders-before-shipping")
+        self.assertIn("Workflow Interview", rendered)
+        self.assertIn("[1/7] Workflow Goal", rendered)
+        self.assertIn("[7/7] Target Harnesses", rendered)
+        self.assertNotIn("\033[", rendered)
+        self.assertEqual(seen_prompts[0], "Answer (required): ")
+        self.assertTrue(seen_prompts[1].startswith("Answer [default: "))
+
+    def test_ask_emits_and_resets_ansi_colors_when_enabled(self):
+        out = io.StringIO()
+        seen_prompts = []
+
+        def fake_input(prompt):
+            seen_prompts.append(prompt)
+            return "codex"
+
+        result = _ask(
+            "Which generator CLI?",
+            "claude-code",
+            label="[6/7] Generator CLI",
+            hint="Options: claude-code, codex",
+            input_fn=fake_input,
+            output_fn=lambda msg: out.write(msg + "\n"),
+            use_color=True,
+        )
+        self.assertEqual(result, "codex")
+        rendered = out.getvalue()
+        self.assertIn("\033[1m\033[36m[6/7] Generator CLI\033[0m", rendered)
+        self.assertIn("\033[2mOptions: claude-code, codex\033[0m", rendered)
+        self.assertIn("\033[1m\033[32mAnswer\033[0m", seen_prompts[0])
+        self.assertTrue(seen_prompts[0].endswith("\033[0m"))
 
     def test_cli_scaffold_init_with_template_preset(self):
         with tempfile.TemporaryDirectory() as tmp:

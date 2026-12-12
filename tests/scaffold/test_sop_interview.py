@@ -93,9 +93,11 @@ class SopInterviewTests(unittest.TestCase):
     def test_review_blueprint_asks_open_questions_before_approval(self):
         plan = _sample_sop_plan(open_questions=["What is the maximum auto-refund amount?"])
         prompts = []
+        input_prompts = []
         responses = iter(["$50", "accept"])
 
-        def fake_input(_):
+        def fake_input(prompt):
+            input_prompts.append(prompt)
             return next(responses)
 
         def fake_output(text):
@@ -104,7 +106,12 @@ class SopInterviewTests(unittest.TestCase):
         reviewed = review_blueprint(plan, input_fn=fake_input, output_fn=fake_output)
         self.assertTrue(reviewed["sop"]["blueprint_approved"])
         self.assertEqual(reviewed["sop"]["open_questions"], [])
-        self.assertTrue(any("maximum auto-refund amount" in p for p in prompts))
+        joined = "\n".join(prompts)
+        self.assertIn("[1/1] Clarification", joined)
+        self.assertIn("maximum auto-refund amount", joined)
+        self.assertIn("[Review] Blueprint Approval", joined)
+        self.assertEqual(input_prompts[0], "Answer: ")
+        self.assertEqual(input_prompts[1], "Answer [default: accept]: ")
 
     def test_review_blueprint_reject_leaves_unapproved(self):
         plan = _sample_sop_plan()
