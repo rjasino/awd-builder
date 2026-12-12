@@ -5,6 +5,7 @@ from typing import Any
 from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
+    CANONICAL_SCRIPTS,
     CANONICAL_SKILLS,
     MEMORY_SKILL_NAME,
 )
@@ -29,7 +30,86 @@ def item_path(kind, name, tool):
     return f"{CANONICAL_COMMANDS.as_posix()}/{name}.md"
 
 
-def build_prompt(kind, item, tool_name=None, agent_model=None):
+_RUNTIME_ENTRYPOINTS = {
+    "python": "run.py",
+    "shell": "run.sh",
+    "node": "run.js",
+}
+
+
+def _script_rel_path(script):
+    name = str(script["name"])
+    runtime = script.get("runtime", "python")
+    entry = _RUNTIME_ENTRYPOINTS.get(runtime, "run.py")
+    return (CANONICAL_SCRIPTS / name / entry).as_posix()
+
+
+def build_script_prompt(script, *, sop_steps=None):
+    """Build the generator prompt and target relative path to implement a canonical script."""
+    import yaml
+
+    name = str(script["name"])
+    runtime = script.get("runtime", "python")
+    rel_path = _script_rel_path(script)
+    spec_rel = (CANONICAL_SCRIPTS / name / "spec.yaml").as_posix()
+    input_schema = yaml.safe_dump(script.get("input_schema") or {"type": "object"}, sort_keys=False).strip()
+    output_schema = yaml.safe_dump(script.get("output_schema") or {"type": "object"}, sort_keys=False).strip()
+    sop_section = ""
+    if sop_steps:
+        sop_yaml = yaml.safe_dump(list(sop_steps), sort_keys=False, allow_unicode=True).strip()
+        sop_section = f"\nRelated SOP steps:\n{sop_yaml}\n"
+    prompt = (
+        f'Implement the deterministic {runtime} script "{name}" at `{rel_path}`.\n\n'
+        f"Description: {script['description']}\n"
+        f"Spec file: `{spec_rel}`\n\n"
+        f"Input schema (JSON on stdin):\n{input_schema}\n\n"
+        f"Output schema (JSON on stdout):\n{output_schema}\n"
+        f"{sop_section}\n"
+        "Requirements:\n"
+        f"- Replace the starter stub in `{rel_path}` with real deterministic logic that fulfills the description and SOP rules.\n"
+        "- Read a single JSON object from stdin, validate all required inputs, and write a single JSON object matching the output schema to stdout.\n"
+        "- Return exit code 0 on success and non-zero (with `{\"ok\": false, \"error\": ...}` on stdout) on invalid input or failed validation.\n"
+        f"- Edit only `{rel_path}`. Do not modify `{spec_rel}` or any other file.\n"
+        "- Work non-interactively; do not ask questions."
+    )
+    return prompt, rel_path
+
+
+def _format_wiring_context(scripts, gates):
+    """Format matching gates and relevant scripts for inclusion in a component prompt."""
+    sections = []
+    if gates:
+        gate_lines = ["Matching Gates (integrate these checks/approvals into the component's steps):"]
+        script_map = {str(s["name"]): s for s in (scripts or [])}
+        for gate in gates:
+            when = str(gate.get("when", "before")).upper()
+            on_fail = str(gate.get("on_fail", "block")).upper()
+            if gate.get("kind") == "script":
+                sname = str(gate["script"])
+                sdef = script_map.get(sname) or {"name": sname, "runtime": "python"}
+                rel = _script_rel_path(sdef)
+                gate_lines.append(
+                    f"- {gate['name']} ({when}, on_fail={on_fail}): run `{rel}` with JSON on stdin."
+                )
+            else:
+                msg = gate.get("message") or gate.get("description") or "Confirm with the user before proceeding."
+                gate_lines.append(f"- {gate['name']} ({when}, on_fail={on_fail}): {msg}")
+        sections.append("\n".join(gate_lines))
+    if scripts:
+        script_lines = ["Relevant Deterministic Scripts (invoke via CLI with JSON on stdin when applicable):"]
+        for script in scripts:
+            rel = _script_rel_path(script)
+            req_in = (script.get("input_schema") or {}).get("required") or []
+            req_out = (script.get("output_schema") or {}).get("required") or []
+            script_lines.append(
+                f"- {script['name']} (`{rel}`): {script['description']} "
+                f"(required inputs: {req_in}; required outputs: {req_out})"
+            )
+        sections.append("\n".join(script_lines))
+    return ("\n\n".join(sections) + "\n\n") if sections else ""
+
+
+def build_prompt(kind, item, tool_name=None, agent_model=None, *, scripts=None, gates=None):
     """Build the generator prompt and target relative path for a workflow component."""
     name = str(item["name"])
     description = str(item["description"]).strip()
@@ -38,6 +118,7 @@ def build_prompt(kind, item, tool_name=None, agent_model=None):
         or "(none given; derive the details from the description)"
     )
     rel_path = item_path(kind, name, None)
+    wiring = _format_wiring_context(scripts, gates)
     rules = (
         f"Write exactly one file: {rel_path}\n"
         "Create parent folders as needed. Do not create or change any other file.\n"
@@ -74,6 +155,7 @@ def build_prompt(kind, item, tool_name=None, agent_model=None):
         f"{body}"
         f"Description: {description}\n\n"
         f"Instructions:\n{instructions}\n\n"
+        f"{wiring}"
         f"{rules}"
     ), rel_path
 
@@ -191,6 +273,9 @@ def build_workflow_plan_from_blueprint_prompt(
         "- Map each SOP step to only the workflow pieces it actually needs (`agents`, `skills`, "
         "`commands`, `scripts`, `gates`). Use `scripts` and `gates` for `agent_required: false` "
         "deterministic or approval steps.\n"
+        "- Every entry in `scripts` MUST be wired into the workflow: either via a `gate` (`kind: script`, "
+        "`script: <script-name>`, `applies_to: [agent/<name>, skill/<name>, command/<name>]`) or explicitly "
+        "referenced in a component's `instructions`.\n"
         "- Every entry in `agents`, `skills`, `commands`, and `scripts` MUST have a unique kebab-case "
         "`name` and a non-empty `description`.\n"
         "- Respect all `sop.clarifications` and `sop.steps[].rules` / `approvals` / `exceptions`.\n\n"
@@ -225,10 +310,25 @@ def build_workflow_plan_from_blueprint_prompt(
         "  - name: <kebab-case>\n"
         "    description: <what deterministic check this script performs>\n"
         "    runtime: python\n"
+        "    input_schema:\n"
+        "      type: object\n"
+        "      required: [<input-field>]\n"
+        "    output_schema:\n"
+        "      type: object\n"
+        "      required: [ok]\n"
         "    sop_steps: [<kebab-case-step-id>]\n"
         "gates:\n"
         "  - name: <kebab-case>\n"
+        "    kind: script\n"
+        "    script: <script-name>\n"
+        "    applies_to: [agent/<agent-name>, skill/<skill-name>]\n"
+        "    when: before\n"
+        "    on_fail: block\n"
+        "    sop_steps: [<kebab-case-step-id>]\n"
+        "  - name: <kebab-case>\n"
         "    kind: approval\n"
         "    applies_to: [agent/<agent-name>]\n"
+        "    when: before\n"
+        "    on_fail: block\n"
         "    sop_steps: [<kebab-case-step-id>]\n"
     )

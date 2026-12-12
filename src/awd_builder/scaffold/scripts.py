@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 
 from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS
-from ..plan.exclusions import component_sop_steps
+from ..plan.exclusions import component_sop_steps, components
 from .manifest import load_canonical_manifest, record_canonical_file, save_canonical_manifest
 from .prompts import print_step
 
@@ -91,12 +91,16 @@ def scaffold_scripts_and_gates(
     target: Path,
     dry_run: bool,
     canonical_manifest: dict[str, Any] | None = None,
-) -> None:
-    """Create canonical script and gate files defined in the plan (keeping existing files)."""
+) -> list[dict[str, Any]]:
+    """Create canonical script and gate files defined in the plan (keeping existing files).
+
+    Returns the list of script definitions whose entrypoint file was newly created
+    (or would be created during dry_run).
+    """
     scripts = plan.get("scripts") or []
     gates = plan.get("gates") or []
     if not scripts and not gates:
-        return
+        return []
 
     owns_manifest = canonical_manifest is None
     if owns_manifest and not dry_run:
@@ -106,6 +110,7 @@ def scaffold_scripts_and_gates(
         (target / CANONICAL_SCRIPTS).mkdir(parents=True, exist_ok=True)
         (target / CANONICAL_GATES).mkdir(parents=True, exist_ok=True)
 
+    created_scripts: list[dict[str, Any]] = []
     for script in scripts:
         name = str(script["name"])
         runtime = script.get("runtime", "python")
@@ -123,6 +128,8 @@ def scaffold_scripts_and_gates(
         }
         if dry_run:
             print(f"  [script] {name} -> {(CANONICAL_SCRIPTS / name).as_posix()}/")
+            if not entry_path.exists():
+                created_scripts.append(script)
             continue
         script_dir.mkdir(parents=True, exist_ok=True)
         if not spec_path.exists():
@@ -141,6 +148,7 @@ def scaffold_scripts_and_gates(
                 entry_path.read_bytes(),
                 sop_steps=component_sop_steps(script),
             )
+            created_scripts.append(script)
             print(f"  [script] ok {(CANONICAL_SCRIPTS / name / entry_name).as_posix()}")
         else:
             print(f"  [script] kept existing {(CANONICAL_SCRIPTS / name / entry_name).as_posix()}")
@@ -178,6 +186,34 @@ def scaffold_scripts_and_gates(
 
     if owns_manifest and canonical_manifest and canonical_manifest.get("files"):
         save_canonical_manifest(target, canonical_manifest)
+    return created_scripts
+
+
+def unreferenced_script_warnings(plan: dict[str, Any]) -> list[str]:
+    """Return non-fatal warnings for scripts not referenced by any gate or component instructions."""
+    scripts = plan.get("scripts") or []
+    if not scripts:
+        return []
+    gated_scripts = {
+        str(gate["script"])
+        for gate in (plan.get("gates") or [])
+        if gate.get("kind") == "script" and gate.get("script")
+    }
+    instruction_blobs = [
+        str(item.get("instructions") or "")
+        for _kind, item in components(plan)
+    ]
+    warnings = []
+    for script in scripts:
+        name = str(script["name"])
+        if name in gated_scripts:
+            continue
+        if any(name in text for text in instruction_blobs):
+            continue
+        warnings.append(
+            f"script '{name}' is not referenced by any gate or component instructions"
+        )
+    return warnings
 
 
 def run_script_with_schema(

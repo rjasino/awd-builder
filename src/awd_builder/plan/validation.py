@@ -179,7 +179,7 @@ def check_gates(gates: list[dict[str, Any]] | None, script_names: set[str]) -> N
         for route in applies_to:
             if not isinstance(route, str) or not EVAL_ROUTE_PATTERN.fullmatch(route):
                 raise WorkflowError(
-                    f"gate '{name}' applies_to route '{route}' must look like agent/<name> or command/<name>"
+                    f"gate '{name}' applies_to route '{route}' must look like agent/<name>, skill/<name>, or command/<name>"
                 )
         when = item.get("when", "before")
         if when not in GATE_PHASES:

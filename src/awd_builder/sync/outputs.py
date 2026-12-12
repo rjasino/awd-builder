@@ -151,7 +151,7 @@ def is_component_excluded(kind, source, exclusions):
     return is_route_excluded(f"{kind}/{name}", exclusions)
 
 
-def skill_outputs(harness, source_dir, *, exclusions=()):
+def skill_outputs(harness, source_dir, *, exclusions=(), gates=(), scripts=None):
     """Collect skill output bytes for a harness from canonical skills directory."""
     if harness == "claude-code":
         destination_root = Path(".claude/skills")
@@ -183,8 +183,14 @@ def skill_outputs(harness, source_dir, *, exclusions=()):
             data = source.read_bytes()
             if source.name == "SKILL.md":
                 metadata, body = markdown_parts(source)
+                skill_name = str(metadata.get("name") or source.parent.name)
+                matched = matching_gates(gates, f"skill/{skill_name}")
+                if matched:
+                    body = append_gate_instructions(body, matched, scripts or {})
                 if "name" in metadata and "description" in metadata:
                     data = yaml_frontmatter(metadata, body).encode("utf-8")
+                elif matched:
+                    data = (yaml_frontmatter(metadata, body) if metadata else body.rstrip() + "\n").encode("utf-8")
             outputs[destination] = data
     return outputs
 
@@ -268,10 +274,18 @@ def build_outputs(target, harnesses, *, active_agents_harness=None, exclusions=(
                 else:
                     fallback_skills[relative] = content.encode("utf-8")
 
+    skill_files = sorted(skills_dir.rglob("SKILL.md")) if skills_dir.is_dir() else []
     for harness in harnesses:
         if harness in AGENTS_DIR_HARNESSES and harness != active_agents_harness:
             continue
-        outputs.update(skill_outputs(harness, skills_dir, exclusions=exclusions))
+        outputs.update(skill_outputs(harness, skills_dir, exclusions=exclusions, gates=gates, scripts=scripts))
+        for skill_file in skill_files:
+            if exclusions and is_route_excluded(f"skill/{skill_file.parent.name}", exclusions):
+                continue
+            skill_meta, _ = markdown_parts(skill_file)
+            skill_name = str(skill_meta.get("name") or skill_file.parent.name)
+            skill_route = f"skill/{skill_name}"
+            warnings.extend(gate_enforcement_warnings(harness, skill_route, matching_gates(gates, skill_route)))
     for harness in harnesses:
         if harness in ("claude-code", "cursor"):
             root = Path(".claude/skills") if harness == "claude-code" else Path(".cursor/skills")

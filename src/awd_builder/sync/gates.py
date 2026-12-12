@@ -66,8 +66,9 @@ def append_gate_instructions(
     gates: Iterable[dict[str, Any]],
     scripts: dict[str, dict[str, Any]],
 ) -> str:
-    """Append a Mandatory Gates section to an agent or command body when gates match."""
-    if not gates:
+    """Append a Mandatory Gates section to an agent, command, or skill body when gates match."""
+    gates = list(gates)
+    if not gates or any(line.strip() == "## Mandatory Gates" for line in body.splitlines()):
         return body
     lines = ["", "## Mandatory Gates", ""]
     for gate in gates:

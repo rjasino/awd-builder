@@ -28,6 +28,7 @@ from ..plan.exclusions import (
     workflow_sync_exclusions,
 )
 from ..sync.engine import sync_workflow
+from ..sync.gates import matching_gates
 from .manifest import (
     check_canonical_status,
     load_canonical_manifest,
@@ -35,8 +36,8 @@ from .manifest import (
     save_canonical_manifest,
 )
 from .memory import copy_missing_files, install_memory_files
-from .prompts import build_prompt, print_step
-from .scripts import scaffold_scripts_and_gates
+from .prompts import build_prompt, build_script_prompt, print_step
+from .scripts import scaffold_scripts_and_gates, unreferenced_script_warnings
 
 EXTERNAL_SKILLS = DEFAULT_EXTERNAL_SKILLS
 AGENT_TIMEOUT = 900
@@ -119,15 +120,38 @@ def scaffold(plan, target, dry_run):
     if not dry_run:
         copy_missing_files(TRACE_SKILL_DIR, target / CANONICAL_SKILLS / TRACE_SKILL_NAME)
     canonical_manifest = load_canonical_manifest(target) if not dry_run else None
-    scaffold_scripts_and_gates(plan, target, dry_run, canonical_manifest)
+    created_scripts = scaffold_scripts_and_gates(plan, target, dry_run, canonical_manifest)
+    for warning in unreferenced_script_warnings(plan):
+        print(f"  [warning] {warning}")
 
     print_step("Agents, skills and commands")
     default_model = plan.get("model")
     failures = []
+    all_scripts = plan.get("scripts") or []
+    all_gates = plan.get("gates") or []
     for kind, item in components(plan):
         name = str(item["name"])
         agent_model = item.get("model") if kind == "agent" else None
-        prompt, rel_path = build_prompt(kind, item, generator, agent_model)
+        item_gates = matching_gates(all_gates, f"{kind}/{name}")
+        gated_script_names = {
+            str(g["script"]) for g in item_gates if g.get("kind") == "script" and g.get("script")
+        }
+        item_sop_steps = set(component_sop_steps(item))
+        item_instructions = str(item.get("instructions") or "")
+        relevant_scripts = [
+            s for s in all_scripts
+            if str(s["name"]) in gated_script_names
+            or str(s["name"]) in item_instructions
+            or (item_sop_steps and item_sop_steps.intersection(component_sop_steps(s)))
+        ]
+        prompt, rel_path = build_prompt(
+            kind,
+            item,
+            generator,
+            agent_model,
+            scripts=relevant_scripts,
+            gates=item_gates,
+        )
         component_path = target / rel_path
         sop_steps = component_sop_steps(item)
         if component_path.exists():
@@ -163,6 +187,42 @@ def scaffold(plan, target, dry_run):
             reason = output[-300:] or f"exit code {code}, file not written"
             print(f"    FAILED: {reason}")
             failures.append(f"{kind}/{name}")
+
+    if created_scripts:
+        sop_steps_by_id = {
+            str(step["id"]): step
+            for step in ((sop or {}).get("steps") or [])
+            if isinstance(step, dict) and step.get("id")
+        }
+        for script in created_scripts:
+            sname = str(script["name"])
+            matched_sop = [
+                sop_steps_by_id[sid]
+                for sid in component_sop_steps(script)
+                if sid in sop_steps_by_id
+            ]
+            script_prompt, script_rel = build_script_prompt(script, sop_steps=matched_sop)
+            if dry_run:
+                print(f"  [script-impl] {sname} -> {script_rel}")
+                continue
+            print(f"  [script-impl] {sname} -> {script_rel} ...", flush=True)
+            code, stdout, stderr = run_agent(
+                generator, script_prompt, target, write=True, timeout=AGENT_TIMEOUT, model=default_model
+            )
+            if code == 0 and (target / script_rel).is_file():
+                record_canonical_file(
+                    canonical_manifest,
+                    script_rel,
+                    (target / script_rel).read_bytes(),
+                    origin="generated",
+                    sop_steps=component_sop_steps(script),
+                )
+                print("    ok")
+            else:
+                output = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
+                reason = output[-300:] or f"exit code {code}, file not written"
+                print(f"    FAILED: {reason}")
+                failures.append(f"script/{sname}")
 
     if not dry_run and canonical_manifest.get("files"):
         save_canonical_manifest(target, canonical_manifest)
