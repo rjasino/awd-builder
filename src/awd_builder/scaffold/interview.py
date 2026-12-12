@@ -17,7 +17,15 @@ from ..core.constants import (
 from ..core.errors import WorkflowError
 from ..core.harnesses import normalize_harness_name
 from ..core.process import run_agent
+from ..core.terminal import (
+    ask,
+    hint_text,
+    resolve_color,
+    section_header,
+    warning_header,
+)
 from ..plan.validation import validate_blueprint
+from .blueprint_view import format_blueprint
 from .prompts import build_sop_blueprint_prompt
 from .sop_ingest import check_multimodal_support, ingest_sop_files
 
@@ -54,12 +62,7 @@ def _parse_harnesses(raw):
     return list(dict.fromkeys(parts))
 
 
-def _ask(prompt_text, default="", *, input_fn=input, output_fn=print):
-    """Prompt the user for a single line of input with an optional default."""
-    suffix = f" [{default}]" if default else ""
-    output_fn(f"{prompt_text}{suffix}: ")
-    answer = input_fn("").strip()
-    return answer if answer else default
+_ask = ask
 
 
 def collect_interview_answers(
@@ -105,14 +108,21 @@ def collect_interview_answers(
 
     interactive = goal is None
     if interactive:
+        colored = resolve_color(output_fn, None)
+        output_fn(section_header("Workflow Interview", enabled=colored))
         output_fn(
-            "Let's design your workflow. Answer in plain language; press Enter to accept defaults.\n"
+            hint_text(
+                "Answer in plain language. Press Enter to accept a [default].",
+                enabled=colored,
+            )
         )
 
     resolved_goal = (goal or "").strip()
     if not resolved_goal:
         resolved_goal = _ask(
-            "1. What workflow do you want to automate, and who triggers it?",
+            "What workflow do you want to automate, and who triggers it?",
+            label="[1/7] Workflow Goal",
+            required=True,
             input_fn=input_fn,
             output_fn=output_fn,
         )
@@ -127,8 +137,10 @@ def collect_interview_answers(
     elif interactive:
         resolved_name = _slugify(
             _ask(
-                "2. Workflow name (kebab-case)",
+                "What short name should this workflow use?",
                 suggested_name,
+                label="[2/7] Workflow Name",
+                hint="Format: kebab-case (e.g. refund-triage)",
                 input_fn=input_fn,
                 output_fn=output_fn,
             ),
@@ -140,8 +152,10 @@ def collect_interview_answers(
     resolved_steps = (steps or "").strip()
     if not resolved_steps and interactive:
         resolved_steps = _ask(
-            "3. What are the main steps (inputs -> decisions -> outputs)?",
+            "What are the main steps?",
             "Review input, check requirements, summarize outcome",
+            label="[3/7] Main Steps",
+            hint="Describe the flow: inputs -> decisions -> outputs",
             input_fn=input_fn,
             output_fn=output_fn,
         )
@@ -149,8 +163,10 @@ def collect_interview_answers(
     resolved_rules = (rules or "").strip()
     if not resolved_rules and interactive:
         resolved_rules = _ask(
-            "4. Which rules must NEVER vary (hard checks or eligibility rules)?",
+            "Which rules must NEVER vary?",
             "None specified",
+            label="[4/7] Fixed Rules",
+            hint="Hard checks or eligibility rules that cannot be bent",
             input_fn=input_fn,
             output_fn=output_fn,
         )
@@ -158,8 +174,10 @@ def collect_interview_answers(
     resolved_approvals = (approvals or "").strip()
     if not resolved_approvals and interactive:
         resolved_approvals = _ask(
-            "5. Which actions require human approval before proceeding?",
+            "Which actions require human approval before proceeding?",
             "Any irreversible or external action",
+            label="[5/7] Human Approvals",
+            hint="Checkpoints where a person must sign off",
             input_fn=input_fn,
             output_fn=output_fn,
         )
@@ -168,8 +186,10 @@ def collect_interview_answers(
     if not raw_generator:
         raw_generator = (
             _ask(
-                f"6. Generator CLI ({', '.join(GENERATOR_NAMES)})",
+                "Which generator CLI should build the blueprint?",
                 "claude-code",
+                label="[6/7] Generator CLI",
+                hint=f"Options: {', '.join(GENERATOR_NAMES)}",
                 input_fn=input_fn,
                 output_fn=output_fn,
             )
@@ -185,12 +205,14 @@ def collect_interview_answers(
     raw_harnesses = harnesses
     if raw_harnesses is None and interactive:
         raw_harnesses = _ask(
-            f"7. Target harnesses, comma-separated ({', '.join(WORKFLOW_HARNESS_NAMES)})",
+            "Which target harnesses should this workflow sync to?",
             (
                 resolved_generator
                 if resolved_generator in WORKFLOW_HARNESS_NAMES
                 else "claude-code"
             ),
+            label="[7/7] Target Harnesses",
+            hint=f"Options (comma-separated): {', '.join(WORKFLOW_HARNESS_NAMES)}",
             input_fn=input_fn,
             output_fn=output_fn,
         )
@@ -266,43 +288,6 @@ def extract_yaml_text(raw_text: str) -> str:
     return text
 
 
-def format_blueprint(plan: dict[str, Any]) -> str:
-    """Render a domain-readable summary of an SOP workflow blueprint."""
-    sop = plan.get("sop") or {}
-    lines = [
-        f"Workflow Blueprint: {plan.get('name', 'unnamed')}",
-        f"Summary: {sop.get('summary', '')}",
-        f"Trigger: {sop.get('trigger', '')}",
-    ]
-    actors = sop.get("actors") or []
-    if actors:
-        lines.append(f"Actors: {', '.join(actors)}")
-    open_questions = sop.get("open_questions") or []
-    if open_questions:
-        lines.append("Open Questions:")
-        for idx, question in enumerate(open_questions, start=1):
-            lines.append(f"  {idx}. {question}")
-    lines.append("Steps:")
-    for idx, step in enumerate(sop.get("steps") or [], start=1):
-        lines.append(f"  {idx}. [{step['id']}] {step['title']}")
-        lines.append(f"     Responsibility: {step['responsibility']}")
-        if step.get("inputs"):
-            lines.append(f"     Inputs: {', '.join(step['inputs'])}")
-        if step.get("outputs"):
-            lines.append(f"     Outputs: {', '.join(step['outputs'])}")
-        if step.get("exceptions"):
-            lines.append(f"     Exceptions: {'; '.join(step['exceptions'])}")
-        if step.get("approvals"):
-            lines.append(f"     Approvals: {'; '.join(step['approvals'])}")
-        mapping = step.get("mapping") or {}
-        pieces = [f"{k}={','.join(v)}" for k, v in mapping.items() if v]
-        mode = "agent" if step.get("agent_required", True) else "agentless"
-        lines.append(f"     Pieces ({mode}): {', '.join(pieces) if pieces else 'none'}")
-        if step.get("rationale"):
-            lines.append(f"     Rationale: {step['rationale']}")
-    return "\n".join(lines)
-
-
 def review_blueprint(
     plan: dict[str, Any],
     *,
@@ -316,6 +301,7 @@ def review_blueprint(
     if not isinstance(sop, dict):
         return plan
 
+    colored = resolve_color(output_fn, None)
     open_questions = list(sop.get("open_questions") or [])
     if open_questions:
         if approve:
@@ -325,9 +311,22 @@ def review_blueprint(
             )
         clarifications = list(sop.get("clarifications") or [])
         remaining = []
-        output_fn("Clarifications needed before blueprint approval:")
-        for question in open_questions:
-            answer = _ask(question, input_fn=input_fn, output_fn=output_fn)
+        total = len(open_questions)
+        output_fn("")
+        output_fn(
+            warning_header(
+                f"Clarifications needed before blueprint approval ({total}):",
+                enabled=colored,
+            )
+        )
+        for idx, question in enumerate(open_questions, start=1):
+            answer = _ask(
+                question,
+                label=f"[{idx}/{total}] Clarification",
+                hint="Leave blank to skip for now",
+                input_fn=input_fn,
+                output_fn=output_fn,
+            )
             if answer:
                 clarifications.append({"question": question, "answer": answer})
             else:
@@ -339,14 +338,17 @@ def review_blueprint(
             sop["blueprint_approved"] = False
             return plan
 
-    output_fn(format_blueprint(plan))
+    output_fn("")
+    output_fn(format_blueprint(plan, use_color=colored))
     if approve:
         sop["blueprint_approved"] = True
         return plan
 
     decision = _ask(
-        "Approve this blueprint for backend generation? (accept/reject)",
+        "Approve this blueprint for backend generation?",
         "accept",
+        label="[Review] Blueprint Approval",
+        hint="Options: accept, reject",
         input_fn=input_fn,
         output_fn=output_fn,
     ).lower()
