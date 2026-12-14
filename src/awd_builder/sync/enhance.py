@@ -5,6 +5,8 @@ from pathlib import Path
 from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
+    CANONICAL_GATES,
+    CANONICAL_SCRIPTS,
     CANONICAL_SKILLS,
     LEGACY_CANONICAL_AGENTS,
     LEGACY_CANONICAL_COMMANDS,
@@ -22,7 +24,13 @@ from ..plan.loader import load_plan
 from .engine import ensure_canonical_layout, sync_workflow
 
 ENHANCE_TIMEOUT = 900
-CANONICAL_ROOTS = (CANONICAL_AGENTS, CANONICAL_SKILLS, CANONICAL_COMMANDS)
+CANONICAL_ROOTS = (
+    CANONICAL_AGENTS,
+    CANONICAL_SKILLS,
+    CANONICAL_COMMANDS,
+    CANONICAL_SCRIPTS,
+    CANONICAL_GATES,
+)
 LEGACY_TO_CANONICAL = (
     (LEGACY_CANONICAL_AGENTS, CANONICAL_AGENTS),
     (LEGACY_CANONICAL_SKILLS, CANONICAL_SKILLS),
@@ -69,7 +77,7 @@ def build_enhance_prompt(target_relative, instructions_path, instructions):
         "Improve the selected canonical workflow file according to the enhancement plan below.\n"
         f"Edit exactly this existing file: {target_relative}\n"
         "Do not create, modify, or delete any other file. Preserve the file's canonical format "
-        "and any required frontmatter. Make the requested improvements directly in this canonical "
+        "and any required frontmatter or schema. Make the requested improvements directly in this canonical "
         "source; awd-builder will sync it to the configured harnesses afterward.\n\n"
         f"Enhancement plan ({instructions_path}):\n"
         f"{instructions.rstrip()}\n"
@@ -126,3 +134,59 @@ def enhance_component(target, *, file_arg, instructions_arg, workflow_plan_arg, 
     if exclusions:
         sync_kwargs["exclusions"] = exclusions
     sync_workflow(target, harnesses, **sync_kwargs)
+
+
+def enhance_canonical_files(
+    target,
+    *,
+    file_args,
+    instructions_label,
+    instructions,
+    workflow_plan,
+    dry_run=False,
+):
+    """Enhance one or more canonical workflow files from instructions, then sync harnesses."""
+    if not file_args:
+        raise WorkflowError("no canonical target files specified for enhancement")
+    generator = workflow_generator(workflow_plan)
+    harnesses = workflow_harnesses(workflow_plan)
+    exclusions = workflow_sync_exclusions(workflow_plan)
+    ensure_canonical_layout(target, exclusions=exclusions)
+
+    resolved = [canonical_target(target, file_arg) for file_arg in file_args]
+    model = workflow_plan.get("model")
+    if dry_run:
+        for _, canonical_relative in resolved:
+            print(f"Would enhance {canonical_relative} with {generator}")
+            print(f"  model: {model or '(generator default)'}")
+            print("\n== Prompt")
+            print(build_enhance_prompt(canonical_relative, instructions_label, instructions))
+        print(f"Would sync for: {', '.join(harnesses)}")
+        return []
+
+    updated_relatives = []
+    for canonical_file, canonical_relative in resolved:
+        prompt = build_enhance_prompt(canonical_relative, instructions_label, instructions)
+        print(f"Enhancing {canonical_relative} with {generator}...")
+        code, stdout, stderr = run_agent(
+            generator,
+            prompt,
+            target,
+            write=True,
+            timeout=ENHANCE_TIMEOUT,
+            model=model,
+        )
+        if code != 0:
+            output = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
+            reason = output[-800:] or f"exit code {code}"
+            raise WorkflowError(f"enhancement failed for {canonical_relative}: {reason}")
+        if not canonical_file.is_file():
+            raise WorkflowError(f"the generator removed the canonical file: {canonical_relative}")
+        updated_relatives.append(canonical_relative)
+
+    print(f"Enhanced {len(updated_relatives)} canonical file(s). Syncing harness outputs...")
+    sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, workflow_plan)}
+    if exclusions:
+        sync_kwargs["exclusions"] = exclusions
+    sync_workflow(target, harnesses, **sync_kwargs)
+    return updated_relatives

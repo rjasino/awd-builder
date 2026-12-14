@@ -9,8 +9,8 @@ positional arguments:
     scaffold   create an agentic workflow from a plan file
     blueprint  reconcile Layer 1 SOP sources with a Layer 2 workflow blueprint
     app        scaffold an application project with GitHub Spec Kit
-    enhance    enhance one canonical workflow file from a Markdown plan, then
-               sync harnesses
+    enhance    enhance workflow across SOP/blueprint, workflow-plan, or
+               canonical files, then sync harnesses
     evals      generate and run workflow routing evals
     sync       sync canonical .awd-builder/canonical workflow files to
                selected harnesses

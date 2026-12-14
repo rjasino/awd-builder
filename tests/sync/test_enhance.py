@@ -85,6 +85,19 @@ class EnhanceTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkflowError, "canonical workflow folders"):
             enhance._canonical_target(self.target, "other.md")
 
+    def test_accepts_scripts_and_gates_canonical_targets(self):
+        (self.target / ".awd-builder/canonical/scripts/check").mkdir(parents=True)
+        script_file = self.target / ".awd-builder/canonical/scripts/check/run.py"
+        script_file.write_text("print('ok')\n", encoding="utf-8")
+        (self.target / ".awd-builder/canonical/gates").mkdir(parents=True)
+        gate_file = self.target / ".awd-builder/canonical/gates/pre-check.yaml"
+        gate_file.write_text("name: pre-check\n", encoding="utf-8")
+
+        _, script_rel = enhance._canonical_target(self.target, ".awd-builder/canonical/scripts/check/run.py")
+        _, gate_rel = enhance._canonical_target(self.target, ".awd-builder/canonical/gates/pre-check.yaml")
+        self.assertEqual(script_rel, ".awd-builder/canonical/scripts/check/run.py")
+        self.assertEqual(gate_rel, ".awd-builder/canonical/gates/pre-check.yaml")
+
     def test_rejects_missing_instructions_file(self):
         with redirect_stderr(StringIO()):
             self.assertEqual(enhance.run(self.make_args(instructions="missing.md")), 2)

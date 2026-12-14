@@ -78,7 +78,7 @@ pipx upgrade awd-builder
 
 3. **Edit and re-sync**:
 
-   Edit files under `.awd-builder/canonical/` directly (or use `awd-builder enhance` to update a file from a Markdown plan), then sync changes to all harnesses:
+   Edit files under `.awd-builder/canonical/` directly, or use `awd-builder enhance` (or `/enhance` inside a harness) to apply non-destructive changes across your SOP/blueprint, `workflow-plan.yaml`, or canonical files, then sync changes to all harnesses:
 
    ```bash
    awd-builder sync
@@ -128,7 +128,7 @@ The top-level `model` is **not** copied into generated agents. To set a model fo
 
 #### Excluding components from sync (`sync.exclude`)
 
-To keep draft or third-party components out of synced harness outputs, add canonical routes or `*` / `?` wildcard patterns under `sync.exclude` (`skill/eval-creator` and configured `external_skills` are already excluded by default, while `workflow-memory` and `/memory` remain included):
+To keep draft or third-party components out of synced harness outputs, add canonical routes or `*` / `?` wildcard patterns under `sync.exclude` (`skill/eval-creator` and configured `external_skills` are already excluded by default, while `workflow-memory`, `/memory`, `workflow-enhance`, and `/enhance` remain included):
 
 ```yaml
 sync:
@@ -180,24 +180,41 @@ Re-running `awd-builder scaffold run` is safe: it only generates missing compone
 
 #### Where to make changes after testing
 
-| What you want to change | Where to edit | Next command |
+| What you want to change | Where to edit / command | Next step |
 | --- | --- | --- |
-| Prompts, instructions, or skill content | `.awd-builder/canonical/` (or `awd-builder enhance`) | `awd-builder sync` |
-| Script logic or gate rules | `.awd-builder/canonical/scripts/` or `.awd-builder/canonical/gates/` | `awd-builder sync` |
-| New components, harnesses, `default_harness`, or `sync.exclude` | `workflow-plan.yaml` | `awd-builder scaffold run` (new items) / `awd-builder sync` (`--reset` to remove stale outputs) |
-| Underlying SOP steps, business rules, approvals, or exceptions | Source SOP files or `blueprint.yaml` | `awd-builder blueprint sync` (if SOP changed), then update `workflow-plan.yaml` and re-sync |
+| Prompts, instructions, skill content, scripts, or gates | `.awd-builder/canonical/` (or `awd-builder enhance --scope component` / `/enhance`) | `awd-builder sync` (automatic with `enhance`) |
+| Add, remove, or rewire agents, skills, commands, scripts, or gates | `workflow-plan.yaml` (or `awd-builder enhance --scope plan` / `/enhance`) | `awd-builder scaffold run` + `sync` (automatic with `enhance`) |
+| Underlying SOP steps, business rules, approvals, or exceptions | Source SOP files / `blueprint.yaml` (or `awd-builder enhance --scope process` / `/enhance`) | `awd-builder blueprint sync` (automatic with `enhance`) |
 
 Avoid editing generated files inside harness folders (`.claude/`, `.opencode/`, `.agents/`, etc.) directly—those are overwritten or flagged as conflicts by `sync`.
 
-#### Enhancing a file from a Markdown plan
+#### Enhancing a workflow (`awd-builder enhance` and `/enhance`)
 
-To have your generator update a single canonical file using instructions in a Markdown file, then sync:
+`awd-builder enhance` is the single, non-destructive entry point for updating an existing workflow across any layer. You can also invoke `/enhance <request>` inside any synced harness (backed by the built-in `workflow-enhance` skill):
+
+- **`--scope auto`** (default): Classifies your request into `process`, `plan`, or `component` and shows a diff/target list for confirmation before writing (pass `--approve` or `--yes` to skip prompts).
+- **`--scope process`**: Incrementally updates `blueprint.yaml` (optionally ingesting `--sop-file` inputs), patches only the affected entries in `workflow-plan.yaml`, patches only affected canonical files, and syncs harnesses.
+- **`--scope plan`**: Incrementally updates `workflow-plan.yaml` (agents, skills, commands, scripts, gates), reconciles only added or modified canonical files, and syncs harnesses.
+- **`--scope component`**: Patches one or more canonical files under `.awd-builder/canonical/{agents,skills,commands,scripts,gates}` and syncs harnesses.
 
 ```bash
+# Auto-classify an inline request and confirm diffs interactively
+awd-builder enhance --request "Add a security-check gate before deploy"
+
+# Process/SOP change with an updated SOP file (non-interactive)
+awd-builder enhance --scope process --sop-file docs/sop.md --request "Require manager approval over $500" --approve
+
+# Update a single canonical file directly from a Markdown plan (agents, skills, commands, scripts, or gates)
 awd-builder enhance --file .awd-builder/canonical/agents/planner.md --instructions docs/plan.md
 ```
 
-Use `--dry-run` to preview the prompt without modifying files or calling the generator.
+Non-destructive protections:
+- **Unaffected files untouched**: `workflow-plan.yaml` and canonical files not impacted by the change are preserved verbatim; modified generated files are patched in-place.
+- **Customization protection**: Canonical files marked `customized` or `manual` in `.awd-builder/canonical-manifest.json` are preserved with a warning unless `--force` is passed (or `--file` targets them explicitly).
+- **Safe removals**: Components removed from `workflow-plan.yaml` are kept on disk with a warning unless `--prune` is passed.
+- **Dry run**: Use `--dry-run` to preview classification and prompts without calling the generator or modifying files.
+
+> The built-in skill names `workflow-memory` and `workflow-enhance` and command names `memory` and `enhance` are reserved.
 
 #### Syncing and conflict protection
 
@@ -398,7 +415,7 @@ gates:
 | `awd-builder blueprint sync [p]`                             | Detect SOP source drift and reconcile `blueprint.yaml` without modifying SOP files or `workflow-plan.yaml` |
 | `awd-builder scaffold init [p]`                              | Synthesize `workflow-plan.yaml` from `blueprint.yaml`, or write a starter `--template` preset               |
 | `awd-builder scaffold run [p]`                               | Generate missing canonical files and sync selected harnesses                                                |
-| `awd-builder enhance [p] --file FILE --instructions PLAN.md` | Update one canonical file from Markdown instructions, then sync                                             |
+| `awd-builder enhance [p] [--request TEXT \| --instructions PLAN.md]` | Non-destructively enhance across `process`, `plan`, or `component` scope (`--file`, `--scope`, `--force`, `--prune`), then sync |
 | `awd-builder sync [p]`                                       | Sync `.awd-builder/canonical/` components to selected harnesses                                             |
 | `awd-builder sync [p] --reset`                               | Remove manifest-tracked outputs, then rebuild them                                                          |
 | `awd-builder switch <harness> [p]`                           | Switch the active `.agents/` harness and re-sync                                                            |

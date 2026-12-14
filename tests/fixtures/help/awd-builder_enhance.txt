@@ -1,5 +1,9 @@
-usage: awd-builder enhance [-h] --file FILE --instructions INSTRUCTIONS
-                           [--workflow-plan WORKFLOW_PLAN] [--dry-run]
+usage: awd-builder enhance [-h] [--file FILE] [--instructions INSTRUCTIONS]
+                           [--request REQUEST]
+                           [--scope {auto,process,plan,component}]
+                           [--blueprint BLUEPRINT] [--sop-file SOP_FILES]
+                           [--workflow-plan WORKFLOW_PLAN] [--approve]
+                           [--force] [--prune] [--dry-run]
                            [path]
 
 positional arguments:
@@ -7,12 +11,28 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --file FILE           canonical file under .awd-builder/canonical/agents,
-                        skills, or commands
+  --file FILE           canonical file under .awd-builder/canonical/{agents,sk
+                        ills,commands,scripts,gates}
   --instructions INSTRUCTIONS
                         Markdown plan describing the requested enhancements
+  --request REQUEST     inline enhancement description (alternative to
+                        --instructions)
+  --scope {auto,process,plan,component}
+                        enhancement layer: auto (default), process
+                        (SOP/blueprint), plan (workflow-plan), or component
+  --blueprint BLUEPRINT
+                        blueprint file relative to project folder (default:
+                        blueprint.yaml)
+  --sop-file SOP_FILES  updated SOP file to include during process-level
+                        enhancement (repeatable)
   --workflow-plan WORKFLOW_PLAN
                         workflow configuration file (default: workflow-
                         plan.yaml)
+  --approve, --yes      apply proposed changes without interactive
+                        confirmation
+  --force               allow updating or pruning customized/manual canonical
+                        files
+  --prune               delete unchanged canonical files removed from
+                        workflow-plan.yaml
   --dry-run             print the enhancement prompt without calling the
                         generator or syncing
