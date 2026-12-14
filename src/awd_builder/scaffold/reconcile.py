@@ -183,6 +183,9 @@ def reconcile_canonical_from_plan(
     new_comp = {(kind, str(item["name"])): item for kind, item in components(new_plan)}
     for (kind, name), item in new_comp.items():
         rel_path = canonical_component_relpath(kind, name)
+        if (kind, name) not in old_comp and (target / rel_path).is_file() and not force:
+            output_fn(f"  [warning] preserved existing file {rel_path} (pass --force to replace)")
+            continue
         if (kind, name) not in old_comp or not (target / rel_path).is_file():
             item_gates = matching_gates(all_gates, f"{kind}/{name}")
             prompt, _ = build_prompt(
