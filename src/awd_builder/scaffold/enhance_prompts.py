@@ -44,11 +44,9 @@ def build_blueprint_enhance_prompt(
     """Build a prompt to incrementally update blueprint.yaml for a process-level enhancement."""
     sop_block = ""
     if ingested_sops:
-        parts = []
-        for idx, item in enumerate(ingested_sops.get("sources") or [], start=1):
-            parts.append(f"SOP Source {idx} ({item.get('path')}):\n{item.get('text', '')}")
-        if parts:
-            sop_block = "\nUpdated SOP source excerpts:\n" + "\n\n".join(parts) + "\n"
+        text = ingested_sops.get("extracted_text")
+        if text:
+            sop_block = "\nUpdated SOP source excerpts:\n" + text + "\n"
 
     return (
         "Incrementally update the existing SOP blueprint.yaml according to the enhancement request below.\n"
