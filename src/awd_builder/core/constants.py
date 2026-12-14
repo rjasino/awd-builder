@@ -55,6 +55,9 @@ EVAL_CREATOR_DIR = RESOURCES_DIR / "skills" / "eval-creator"
 MEMORY_SKILL_DIR = RESOURCES_DIR / "skills" / MEMORY_SKILL_NAME
 MEMORY_COMMAND_FILE = RESOURCES_DIR / "commands" / "memory.md"
 TRACE_SKILL_DIR = RESOURCES_DIR / "skills" / TRACE_SKILL_NAME
+ENHANCE_SKILL_NAME = "workflow-enhance"
+ENHANCE_SKILL_DIR = RESOURCES_DIR / "skills" / ENHANCE_SKILL_NAME
+ENHANCE_COMMAND_FILE = RESOURCES_DIR / "commands" / "enhance.md"
 
 TOOLS = {
     "claude-code": {

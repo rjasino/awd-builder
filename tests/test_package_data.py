@@ -2,7 +2,12 @@
 
 import unittest
 
-from awd_builder.core.constants import PLAN_PRESETS, TRACE_SKILL_DIR
+from awd_builder.core.constants import (
+    ENHANCE_COMMAND_FILE,
+    ENHANCE_SKILL_DIR,
+    PLAN_PRESETS,
+    TRACE_SKILL_DIR,
+)
 from awd_builder.lib import (
     APP_PLAN_TEMPLATE,
     EVAL_CREATOR_DIR,
@@ -21,7 +26,9 @@ class PackageDataTests(unittest.TestCase):
             EVAL_CREATOR_DIR / "SKILL.md",
             MEMORY_SKILL_DIR / "SKILL.md",
             TRACE_SKILL_DIR / "SKILL.md",
+            ENHANCE_SKILL_DIR / "SKILL.md",
             MEMORY_COMMAND_FILE,
+            ENHANCE_COMMAND_FILE,
             *PLAN_PRESETS.values(),
         ]
         for path in files:

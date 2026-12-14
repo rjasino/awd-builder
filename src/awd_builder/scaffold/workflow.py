@@ -5,6 +5,7 @@ from ..core.constants import (
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
     DEFAULT_EXTERNAL_SKILLS,
+    ENHANCE_SKILL_NAME,
     EVAL_CREATOR_DIR,
     MEMORY_DIR,
     MEMORY_SKILL_NAME,
@@ -29,6 +30,7 @@ from ..plan.exclusions import (
 )
 from ..sync.engine import sync_workflow
 from ..sync.gates import matching_gates
+from .enhance import install_enhance_files
 from .manifest import (
     check_canonical_status,
     load_canonical_manifest,
@@ -59,6 +61,8 @@ def scaffold(plan, target, dry_run):
     reserved = {
         ("skill", MEMORY_SKILL_NAME): "the built-in workflow memory skill",
         ("command", "memory"): "the built-in workflow memory command",
+        ("skill", ENHANCE_SKILL_NAME): "the built-in workflow enhance skill",
+        ("command", "enhance"): "the built-in workflow enhance command",
     }
     for kind, item in components(plan):
         if (kind, item["name"]) in reserved:
@@ -117,6 +121,7 @@ def scaffold(plan, target, dry_run):
             print(f"  kept existing {eval_dst.relative_to(target)}")
 
     install_memory_files(target, tool, dry_run)
+    install_enhance_files(target, dry_run)
     if not dry_run:
         copy_missing_files(TRACE_SKILL_DIR, target / CANONICAL_SKILLS / TRACE_SKILL_NAME)
     canonical_manifest = load_canonical_manifest(target) if not dry_run else None
