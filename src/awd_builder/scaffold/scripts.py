@@ -86,6 +86,20 @@ def _starter_content(script, runtime):
     return _python_starter(script)
 
 
+def script_spec_data(script):
+    """Build the canonical spec.yaml contents for a script definition."""
+    runtime = script.get("runtime", "python")
+    entry_name = script_entrypoint(runtime)
+    return {
+        "name": str(script["name"]),
+        "description": script["description"],
+        "runtime": runtime,
+        "entrypoint": entry_name,
+        "input_schema": script.get("input_schema") or {"type": "object"},
+        "output_schema": script.get("output_schema") or {"type": "object"},
+    }
+
+
 def scaffold_scripts_and_gates(
     plan: dict[str, Any],
     target: Path,
@@ -118,14 +132,7 @@ def scaffold_scripts_and_gates(
         script_dir = target / CANONICAL_SCRIPTS / name
         spec_path = script_dir / "spec.yaml"
         entry_path = script_dir / entry_name
-        spec_data = {
-            "name": name,
-            "description": script["description"],
-            "runtime": runtime,
-            "entrypoint": entry_name,
-            "input_schema": script.get("input_schema") or {"type": "object"},
-            "output_schema": script.get("output_schema") or {"type": "object"},
-        }
+        spec_data = script_spec_data(script)
         if dry_run:
             print(f"  [script] {name} -> {(CANONICAL_SCRIPTS / name).as_posix()}/")
             if not entry_path.exists():

@@ -201,6 +201,13 @@ def _sync_after_enhance(target: Path, workflow_plan: dict[str, Any], output_fn: 
     sync_workflow(target, harnesses, **sync_kwargs)
 
 
+def _restore_text_file(path: Path, contents: str | None) -> None:
+    if contents is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_text(contents, encoding="utf-8")
+
+
 def enhance_workflow(
     target: Path | str,
     *,
@@ -263,6 +270,17 @@ def enhance_workflow(
 
     target_files: list[str] = []
     if scope_arg == "auto":
+        if dry_run:
+            output_fn("=== enhancement classification prompt ===")
+            output_fn(
+                build_enhance_classify_prompt(
+                    request_text,
+                    has_blueprint=has_blueprint,
+                    plan_summary=_plan_summary(old_plan),
+                    canonical_paths=_list_canonical_paths(root),
+                )
+            )
+            return
         scope, rationale, target_files = classify_enhancement_scope(
             root, request_text, plan=old_plan, has_blueprint=has_blueprint, generator=generator
         )
@@ -294,15 +312,21 @@ def enhance_workflow(
             return
         bp_path.write_text(proposed_bp_yaml, encoding="utf-8")
 
+        original_plan_yaml = plan_path.read_text(encoding="utf-8") if plan_path.is_file() else None
         if plan_path.is_file():
-            current_plan_yaml = plan_path.read_text(encoding="utf-8")
-            inc_prompt = build_workflow_plan_incremental_prompt(current_plan_yaml, bp_diff or "(updated)", updated_bp)
-            new_plan = _run_yaml_generator(
-                root, generator=generator, model=model, prompt=inc_prompt, label="incremental workflow-plan update"
-            )
-            validate_plan(new_plan)
-            proposed_plan_yaml = yaml.safe_dump(new_plan, sort_keys=False, allow_unicode=True)
-            plan_diff = unified_diff_text(current_plan_yaml, proposed_plan_yaml, plan_path.name)
+            try:
+                inc_prompt = build_workflow_plan_incremental_prompt(
+                    original_plan_yaml, bp_diff or "(updated)", updated_bp
+                )
+                new_plan = _run_yaml_generator(
+                    root, generator=generator, model=model, prompt=inc_prompt, label="incremental workflow-plan update"
+                )
+                validate_plan(new_plan)
+                proposed_plan_yaml = yaml.safe_dump(new_plan, sort_keys=False, allow_unicode=True)
+            except Exception:
+                _restore_text_file(bp_path, current_bp_yaml)
+                raise
+            plan_diff = unified_diff_text(original_plan_yaml, proposed_plan_yaml, plan_path.name)
             if plan_diff:
                 output_fn(plan_diff)
             if not _confirm(
@@ -310,12 +334,28 @@ def enhance_workflow(
             ):
                 output_fn(f"Updated {bp_path.name} only; {plan_path.name} was left unchanged.")
                 return
-            plan_path.write_text(proposed_plan_yaml, encoding="utf-8")
+            try:
+                plan_path.write_text(proposed_plan_yaml, encoding="utf-8")
+                reconcile_canonical_from_plan(
+                    root, old_plan, new_plan, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn
+                )
+            except Exception:
+                _restore_text_file(bp_path, current_bp_yaml)
+                _restore_text_file(plan_path, original_plan_yaml)
+                raise
         else:
-            synthesize_workflow_plan(root, blueprint_arg=blueprint_arg, force=True, approve=True, output_fn=output_fn)
-            new_plan = load_plan(plan_path)
-
-        reconcile_canonical_from_plan(root, old_plan, new_plan, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn)
+            try:
+                synthesize_workflow_plan(
+                    root, blueprint_arg=blueprint_arg, force=True, approve=True, output_fn=output_fn
+                )
+                new_plan = load_plan(plan_path)
+                reconcile_canonical_from_plan(
+                    root, old_plan, new_plan, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn
+                )
+            except Exception:
+                _restore_text_file(bp_path, current_bp_yaml)
+                _restore_text_file(plan_path, original_plan_yaml)
+                raise
         _sync_after_enhance(root, new_plan, output_fn)
         return
 
@@ -338,11 +378,28 @@ def enhance_workflow(
         if not _confirm(f"Apply changes to {plan_path.name} and reconcile canonical files?", approve=approve, input_fn=input_fn):
             output_fn("Enhancement cancelled; no files were changed.")
             return
-        plan_path.write_text(proposed_plan_yaml, encoding="utf-8")
-        reconcile_canonical_from_plan(root, old_plan, new_plan, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn)
+        try:
+            plan_path.write_text(proposed_plan_yaml, encoding="utf-8")
+            reconcile_canonical_from_plan(
+                root, old_plan, new_plan, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn
+            )
+        except Exception:
+            _restore_text_file(plan_path, current_plan_yaml)
+            raise
         _sync_after_enhance(root, new_plan, output_fn)
         return
 
+    if not target_files and dry_run:
+        output_fn("=== enhancement classification prompt ===")
+        output_fn(
+            build_enhance_classify_prompt(
+                request_text,
+                has_blueprint=has_blueprint,
+                plan_summary=_plan_summary(old_plan),
+                canonical_paths=_list_canonical_paths(root),
+            )
+        )
+        return
     if not target_files:
         _, _, target_files = classify_enhancement_scope(
             root, request_text, plan=old_plan, has_blueprint=has_blueprint, generator=generator
@@ -361,4 +418,6 @@ def enhance_workflow(
         instructions=request_text,
         workflow_plan=old_plan,
         dry_run=dry_run,
+        force=force,
+        protect_existing=True,
     )

@@ -38,9 +38,10 @@ LEGACY_TO_CANONICAL = (
 )
 
 
-def canonical_target(target, requested):
+def canonical_target(target, requested, *, dry_run=False):
     """Resolve a requested file path to a canonical workflow file and its relative path."""
     requested_path = Path(requested)
+    legacy_source_found = False
     if not requested_path.is_absolute():
         for legacy_root, canonical_root in LEGACY_TO_CANONICAL:
             try:
@@ -54,9 +55,13 @@ def canonical_target(target, requested):
                 )
                 requested_path = remapped
                 break
+            if dry_run and (target / requested_path).is_file():
+                requested_path = remapped
+                legacy_source_found = True
+                break
 
     candidate = (target / requested_path).resolve()
-    if not candidate.is_file():
+    if not candidate.is_file() and not legacy_source_found:
         raise WorkflowError(f"canonical file not found: {candidate}")
 
     for root in CANONICAL_ROOTS:
@@ -90,8 +95,8 @@ def enhance_component(target, *, file_arg, instructions_arg, workflow_plan_arg, 
     generator = workflow_generator(workflow_plan)
     harnesses = workflow_harnesses(workflow_plan)
     exclusions = workflow_sync_exclusions(workflow_plan)
-    ensure_canonical_layout(target, exclusions=exclusions)
-    canonical_file, canonical_relative = canonical_target(target, file_arg)
+    ensure_canonical_layout(target, dry_run=dry_run, exclusions=exclusions)
+    canonical_file, canonical_relative = canonical_target(target, file_arg, dry_run=dry_run)
 
     instructions_path = (target / instructions_arg).resolve()
     if not instructions_path.is_file():
@@ -144,6 +149,8 @@ def enhance_canonical_files(
     instructions,
     workflow_plan,
     dry_run=False,
+    force=False,
+    protect_existing=False,
 ):
     """Enhance one or more canonical workflow files from instructions, then sync harnesses."""
     if not file_args:
@@ -151,10 +158,24 @@ def enhance_canonical_files(
     generator = workflow_generator(workflow_plan)
     harnesses = workflow_harnesses(workflow_plan)
     exclusions = workflow_sync_exclusions(workflow_plan)
-    ensure_canonical_layout(target, exclusions=exclusions)
+    ensure_canonical_layout(target, dry_run=dry_run, exclusions=exclusions)
 
-    resolved = [canonical_target(target, file_arg) for file_arg in file_args]
+    resolved = [canonical_target(target, file_arg, dry_run=dry_run) for file_arg in file_args]
     model = workflow_plan.get("model")
+    if protect_existing:
+        from ..scaffold.manifest import check_canonical_status, load_canonical_manifest
+
+        manifest = load_canonical_manifest(target)
+        safe_resolved = []
+        for canonical_file, canonical_relative in resolved:
+            status = check_canonical_status(target, manifest, canonical_relative)
+            if status in {"customized", "manual", "untracked"} and not force:
+                print(f"Preserved {status} file {canonical_relative} (pass --force to update)")
+            else:
+                safe_resolved.append((canonical_file, canonical_relative))
+        resolved = safe_resolved
+    if not resolved:
+        return []
     if dry_run:
         for _, canonical_relative in resolved:
             print(f"Would enhance {canonical_relative} with {generator}")

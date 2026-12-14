@@ -72,6 +72,29 @@ class EnhanceTests(unittest.TestCase):
         run_agent.assert_not_called()
         sync_workflow.assert_not_called()
 
+    @patch("awd_builder.sync.enhance.run_agent")
+    def test_component_dry_run_does_not_migrate_legacy_files(self, run_agent):
+        canonical_root = self.target / ".awd-builder/canonical"
+        import shutil
+
+        shutil.rmtree(canonical_root)
+        legacy_file = self.target / ".agents/agents/planner.md"
+        legacy_file.parent.mkdir(parents=True)
+        legacy_file.write_text("legacy planner\n", encoding="utf-8")
+
+        with redirect_stdout(StringIO()):
+            enhance.enhance_component(
+                self.target,
+                file_arg=".agents/agents/planner.md",
+                instructions_arg="enhancement.md",
+                workflow_plan_arg="workflow-plan.yaml",
+                dry_run=True,
+            )
+
+        run_agent.assert_not_called()
+        self.assertFalse(canonical_root.exists())
+        self.assertEqual(legacy_file.read_text(encoding="utf-8"), "legacy planner\n")
+
     @patch("awd_builder.sync.enhance.sync_workflow")
     @patch("awd_builder.sync.enhance.run_agent")
     def test_generator_failure_does_not_sync(self, run_agent, sync_workflow):

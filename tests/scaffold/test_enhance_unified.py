@@ -8,6 +8,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from awd_builder.core.errors import WorkflowError  # noqa: E402
 from awd_builder.scaffold.enhance import (  # noqa: E402
     enhance_workflow,
     install_enhance_files,
@@ -203,6 +204,234 @@ class UnifiedEnhanceTests(unittest.TestCase):
             output_fn=lambda _: None,
         )
         self.assertFalse((self.target / ".awd-builder/canonical/agents/reviewer.md").is_file())
+
+    @patch("awd_builder.scaffold.reconcile.run_agent")
+    def test_reconcile_preserves_untracked_files(self, mock_run_agent):
+        untracked = self.target / ".awd-builder/canonical/agents/new-agent.md"
+        untracked.write_text("manual content\n", encoding="utf-8")
+        old_plan = _sample_plan()
+        new_plan = _sample_plan()
+        new_plan["agents"].append(
+            {"name": "new-agent", "description": "New", "instructions": "New instructions."}
+        )
+
+        reconcile_canonical_from_plan(
+            self.target, old_plan, new_plan, output_fn=lambda _: None
+        )
+
+        mock_run_agent.assert_not_called()
+        self.assertEqual(untracked.read_text(encoding="utf-8"), "manual content\n")
+
+    @patch("awd_builder.scaffold.reconcile.run_agent")
+    def test_script_runtime_change_migrates_entrypoint_and_updates_spec(self, mock_run_agent):
+        old_script = {
+            "name": "check",
+            "description": "Check a value",
+            "runtime": "python",
+        }
+        new_script = {**old_script, "runtime": "shell", "description": "Check a value safely"}
+        script_dir = self.target / ".awd-builder/canonical/scripts/check"
+        script_dir.mkdir(parents=True)
+        old_entry = script_dir / "run.py"
+        old_entry.write_text("print('old')\n", encoding="utf-8")
+        spec = script_dir / "spec.yaml"
+        spec.write_text(
+            "name: check\ndescription: Check a value\nruntime: python\nentrypoint: run.py\n",
+            encoding="utf-8",
+        )
+        manifest = load_canonical_manifest(self.target)
+        record_canonical_file(manifest, old_entry.relative_to(self.target).as_posix(), old_entry.read_bytes())
+        record_canonical_file(manifest, spec.relative_to(self.target).as_posix(), spec.read_bytes())
+        save_canonical_manifest(self.target, manifest)
+
+        def fake_agent(generator, prompt, target, write=False, **kwargs):
+            self.assertTrue(write)
+            (Path(target) / ".awd-builder/canonical/scripts/check/run.sh").write_text(
+                "#!/usr/bin/env sh\nprintf '{\"ok\": true}\\n'\n", encoding="utf-8"
+            )
+            return (0, "", "")
+
+        mock_run_agent.side_effect = fake_agent
+        reconcile_canonical_from_plan(
+            self.target,
+            {"scripts": [old_script]},
+            {"scripts": [new_script]},
+            output_fn=lambda _: None,
+        )
+
+        self.assertFalse(old_entry.exists())
+        self.assertTrue((script_dir / "run.sh").is_file())
+        updated_spec = yaml.safe_load(spec.read_text(encoding="utf-8"))
+        self.assertEqual(updated_spec["runtime"], "shell")
+        self.assertEqual(updated_spec["entrypoint"], "run.sh")
+
+    def test_pruning_script_removes_spec_and_entrypoint(self):
+        old_script = {"name": "obsolete", "description": "Old", "runtime": "python"}
+        script_dir = self.target / ".awd-builder/canonical/scripts/obsolete"
+        script_dir.mkdir(parents=True)
+        entry = script_dir / "run.py"
+        spec = script_dir / "spec.yaml"
+        entry.write_text("print('old')\n", encoding="utf-8")
+        spec.write_text("name: obsolete\nruntime: python\nentrypoint: run.py\n", encoding="utf-8")
+        manifest = load_canonical_manifest(self.target)
+        record_canonical_file(manifest, entry.relative_to(self.target).as_posix(), entry.read_bytes())
+        record_canonical_file(manifest, spec.relative_to(self.target).as_posix(), spec.read_bytes())
+        save_canonical_manifest(self.target, manifest)
+
+        reconcile_canonical_from_plan(
+            self.target, {"scripts": [old_script]}, {"scripts": []}, prune=True, output_fn=lambda _: None
+        )
+
+        self.assertFalse(entry.exists())
+        self.assertFalse(spec.exists())
+        self.assertNotIn(entry.relative_to(self.target).as_posix(), load_canonical_manifest(self.target)["files"])
+        self.assertNotIn(spec.relative_to(self.target).as_posix(), load_canonical_manifest(self.target)["files"])
+
+    @patch("awd_builder.scaffold.reconcile.run_agent")
+    def test_reconcile_preserves_untracked_script_and_gate_files(self, mock_run_agent):
+        script = {"name": "check", "description": "Check", "runtime": "python"}
+        script_spec = self.target / ".awd-builder/canonical/scripts/check/spec.yaml"
+        script_entry = self.target / ".awd-builder/canonical/scripts/check/run.py"
+        script_spec.parent.mkdir(parents=True)
+        script_spec.write_text("manual spec\n", encoding="utf-8")
+        script_entry.write_text("manual script\n", encoding="utf-8")
+        gate = {"name": "pre-check", "kind": "approval", "applies_to": ["agent/reviewer"]}
+        gate_path = self.target / ".awd-builder/canonical/gates/pre-check.yaml"
+        gate_path.parent.mkdir(parents=True)
+        gate_path.write_text("manual gate\n", encoding="utf-8")
+
+        reconcile_canonical_from_plan(
+            self.target,
+            {"scripts": [script], "gates": [gate]},
+            {
+                "scripts": [{**script, "description": "Updated"}],
+                "gates": [{**gate, "when": "after"}],
+            },
+            output_fn=lambda _: None,
+        )
+
+        mock_run_agent.assert_not_called()
+        self.assertEqual(script_spec.read_text(encoding="utf-8"), "manual spec\n")
+        self.assertEqual(script_entry.read_text(encoding="utf-8"), "manual script\n")
+        self.assertEqual(gate_path.read_text(encoding="utf-8"), "manual gate\n")
+
+    def test_pruning_preserves_untracked_script_files(self):
+        script_dir = self.target / ".awd-builder/canonical/scripts/obsolete"
+        script_dir.mkdir(parents=True)
+        entry = script_dir / "run.py"
+        spec = script_dir / "spec.yaml"
+        entry.write_text("manual script\n", encoding="utf-8")
+        spec.write_text("manual spec\n", encoding="utf-8")
+
+        reconcile_canonical_from_plan(
+            self.target,
+            {"scripts": [{"name": "obsolete", "description": "Old"}]},
+            {"scripts": []},
+            prune=True,
+            output_fn=lambda _: None,
+        )
+
+        self.assertTrue(entry.is_file())
+        self.assertTrue(spec.is_file())
+
+    @patch("awd_builder.scaffold.reconcile.run_agent")
+    def test_reconcile_failure_restores_canonical_files_and_manifest(self, mock_run_agent):
+        old_plan = _sample_plan()
+        new_plan = _sample_plan()
+        new_plan["agents"][0]["instructions"] = "Updated instructions."
+        original_file = self.target / ".awd-builder/canonical/agents/reviewer.md"
+        original_content = original_file.read_text(encoding="utf-8")
+        original_manifest = (self.target / ".awd-builder/canonical-manifest.json").read_text(encoding="utf-8")
+        mock_run_agent.side_effect = lambda *args, **kwargs: (
+            original_file.write_text("partial change\n", encoding="utf-8"),
+            "",
+            "",
+        )
+
+        with self.assertRaises(WorkflowError):
+            reconcile_canonical_from_plan(self.target, old_plan, new_plan, output_fn=lambda _: None)
+
+        self.assertEqual(original_file.read_text(encoding="utf-8"), original_content)
+        self.assertEqual(
+            (self.target / ".awd-builder/canonical-manifest.json").read_text(encoding="utf-8"), original_manifest
+        )
+
+    @patch("awd_builder.scaffold.enhance.run_agent")
+    def test_dry_run_classification_does_not_call_generator(self, mock_run_agent):
+        output = []
+        enhance_workflow(
+            self.target,
+            request_arg="Improve the review workflow",
+            scope_arg="auto",
+            dry_run=True,
+            output_fn=output.append,
+        )
+        enhance_workflow(
+            self.target,
+            request_arg="Improve the review workflow",
+            scope_arg="component",
+            dry_run=True,
+            output_fn=output.append,
+        )
+
+        mock_run_agent.assert_not_called()
+        self.assertEqual(sum("classification prompt" in line for line in output), 2)
+
+    @patch("awd_builder.sync.enhance.sync_workflow")
+    @patch("awd_builder.sync.enhance.run_agent")
+    @patch("awd_builder.scaffold.enhance.classify_enhancement_scope")
+    def test_classifier_selected_untracked_file_is_protected(
+        self, mock_classify, mock_run_agent, mock_sync
+    ):
+        untracked = self.target / ".awd-builder/canonical/agents/selected.md"
+        untracked.write_text("manual content\n", encoding="utf-8")
+        mock_classify.return_value = (
+            "component",
+            "This is a component request.",
+            [".awd-builder/canonical/agents/selected.md"],
+        )
+
+        enhance_workflow(
+            self.target,
+            request_arg="Improve the selected component",
+            scope_arg="component",
+            approve=True,
+            output_fn=lambda _: None,
+        )
+
+        mock_classify.assert_called_once()
+        mock_run_agent.assert_not_called()
+        mock_sync.assert_not_called()
+        self.assertEqual(untracked.read_text(encoding="utf-8"), "manual content\n")
+
+    @patch("awd_builder.scaffold.enhance.reconcile_canonical_from_plan")
+    @patch("awd_builder.scaffold.enhance.run_agent")
+    def test_plan_and_process_sources_roll_back_when_reconciliation_fails(
+        self, mock_run_agent, mock_reconcile
+    ):
+        updated_bp = _sample_blueprint()
+        updated_bp["sop"]["steps"][0]["responsibility"] = "Updated responsibility."
+        updated_plan = _sample_plan()
+        updated_plan["agents"][0]["instructions"] = "Updated instructions."
+        mock_run_agent.side_effect = [
+            (0, yaml.safe_dump(updated_bp, sort_keys=False), ""),
+            (0, yaml.safe_dump(updated_plan, sort_keys=False), ""),
+        ]
+        mock_reconcile.side_effect = RuntimeError("reconciliation failed")
+        original_bp = (self.target / "blueprint.yaml").read_text(encoding="utf-8")
+        original_plan = (self.target / "workflow-plan.yaml").read_text(encoding="utf-8")
+
+        with self.assertRaisesRegex(RuntimeError, "reconciliation failed"):
+            enhance_workflow(
+                self.target,
+                request_arg="Update the review responsibility",
+                scope_arg="process",
+                approve=True,
+                output_fn=lambda _: None,
+            )
+
+        self.assertEqual((self.target / "blueprint.yaml").read_text(encoding="utf-8"), original_bp)
+        self.assertEqual((self.target / "workflow-plan.yaml").read_text(encoding="utf-8"), original_plan)
 
     @patch("awd_builder.scaffold.enhance.sync_workflow")
     @patch("awd_builder.scaffold.enhance.run_agent")
