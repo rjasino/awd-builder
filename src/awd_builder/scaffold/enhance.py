@@ -233,6 +233,8 @@ def enhance_workflow(
     if file_arg:
         if scope_arg not in {"auto", "component"}:
             raise WorkflowError("--file can only be used with --scope auto or --scope component")
+        if instructions_arg and request_arg:
+            raise WorkflowError("specify either --instructions or --request, not both")
         if not instructions_arg:
             instructions_label, instructions_text = _resolve_request_text(
                 root, instructions_arg=None, request_arg=request_arg
