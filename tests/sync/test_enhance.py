@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from awd_builder import enhance  # noqa: E402
 from awd_builder.lib import WorkflowError  # noqa: E402
+from awd_builder.sync.enhance import enhance_canonical_files  # noqa: E402
 
 
 class EnhanceTests(unittest.TestCase):
@@ -101,6 +102,46 @@ class EnhanceTests(unittest.TestCase):
         run_agent.return_value = (1, "", "generation failed")
         with redirect_stderr(StringIO()), redirect_stdout(StringIO()):
             self.assertEqual(enhance.run(self.make_args()), 2)
+        sync_workflow.assert_not_called()
+
+    @patch("awd_builder.sync.enhance.sync_workflow")
+    @patch("awd_builder.sync.enhance.run_agent")
+    def test_batch_failure_restores_all_selected_canonical_files(self, run_agent, sync_workflow):
+        first = self.target / ".awd-builder/canonical/agents/planner.md"
+        second = self.target / ".awd-builder/canonical/agents/reviewer.md"
+        second.write_text("Original reviewer.\n", encoding="utf-8")
+        original_first = first.read_bytes()
+        original_second = second.read_bytes()
+
+        def fake_agent(generator, prompt, target, write=False, **kwargs):
+            canonical_relative = prompt.split("Edit exactly this existing file: ", 1)[1].splitlines()[0]
+            canonical_file = Path(target) / canonical_relative
+            canonical_file.write_text("partial generated content\n", encoding="utf-8")
+            if canonical_file == second:
+                return (1, "", "generation failed")
+            return (0, "", "")
+
+        run_agent.side_effect = fake_agent
+        workflow_plan = {
+            "generator": "opencode",
+            "harnesses": ["opencode"],
+            "agents": [],
+        }
+
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(WorkflowError, "enhancement failed"):
+            enhance_canonical_files(
+                self.target,
+                file_args=[
+                    ".awd-builder/canonical/agents/planner.md",
+                    ".awd-builder/canonical/agents/reviewer.md",
+                ],
+                instructions_label="inline --request",
+                instructions="Improve both agents.",
+                workflow_plan=workflow_plan,
+            )
+
+        self.assertEqual(first.read_bytes(), original_first)
+        self.assertEqual(second.read_bytes(), original_second)
         sync_workflow.assert_not_called()
 
     def test_rejects_target_outside_canonical_folders(self):

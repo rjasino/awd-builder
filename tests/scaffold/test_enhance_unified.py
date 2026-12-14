@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -432,6 +433,95 @@ class UnifiedEnhanceTests(unittest.TestCase):
 
         self.assertEqual((self.target / "blueprint.yaml").read_text(encoding="utf-8"), original_bp)
         self.assertEqual((self.target / "workflow-plan.yaml").read_text(encoding="utf-8"), original_plan)
+
+    @patch("awd_builder.scaffold.enhance._sync_after_enhance")
+    @patch("awd_builder.scaffold.enhance.reconcile_canonical_from_plan")
+    @patch("awd_builder.scaffold.enhance.synthesize_workflow_plan")
+    @patch("awd_builder.scaffold.enhance.run_agent")
+    def test_process_enhancement_synthesizes_missing_plan_from_blueprint(
+        self, mock_run_agent, mock_synthesize, mock_reconcile, mock_sync
+    ):
+        (self.target / "workflow-plan.yaml").unlink()
+        updated_bp = _sample_blueprint()
+        updated_bp["sop"]["steps"][0]["responsibility"] = "Updated responsibility."
+        mock_run_agent.return_value = (0, yaml.safe_dump(updated_bp, sort_keys=False), "")
+        new_plan = _sample_plan()
+
+        def synthesize(target, **kwargs):
+            plan_path = Path(target) / "workflow-plan.yaml"
+            plan_path.write_text(yaml.safe_dump(new_plan, sort_keys=False), encoding="utf-8")
+            return plan_path
+
+        mock_synthesize.side_effect = synthesize
+
+        enhance_workflow(
+            self.target,
+            request_arg="Update the review responsibility",
+            scope_arg="process",
+            approve=True,
+            output_fn=lambda _: None,
+        )
+
+        self.assertEqual(mock_run_agent.call_args.args[0], "opencode")
+        mock_synthesize.assert_called_once()
+        self.assertEqual(mock_reconcile.call_args.args[1], {})
+        self.assertEqual(mock_reconcile.call_args.args[2], new_plan)
+        mock_sync.assert_called_once()
+
+    @patch("awd_builder.scaffold.enhance.classify_enhancement_scope")
+    @patch("awd_builder.sync.enhance.sync_workflow")
+    @patch("awd_builder.sync.enhance.run_agent")
+    def test_classifier_enhancement_refreshes_manifest_hash_and_metadata(
+        self, mock_run_agent, mock_sync, mock_classify
+    ):
+        reviewer = self.target / ".awd-builder/canonical/agents/reviewer.md"
+        manifest = load_canonical_manifest(self.target)
+        record_canonical_file(
+            manifest,
+            ".awd-builder/canonical/agents/reviewer.md",
+            reviewer.read_bytes(),
+            origin="generated",
+            sop_steps=["review-pr"],
+        )
+        save_canonical_manifest(self.target, manifest)
+        mock_classify.return_value = (
+            "component",
+            "This is a component request.",
+            [".awd-builder/canonical/agents/reviewer.md"],
+        )
+
+        def fake_agent(generator, prompt, target, write=False, **kwargs):
+            self.assertTrue(write)
+            reviewer.write_text("enhanced reviewer instructions\n", encoding="utf-8")
+            return (0, "", "")
+
+        mock_run_agent.side_effect = fake_agent
+
+        enhance_workflow(
+            self.target,
+            request_arg="Improve the review instructions",
+            scope_arg="auto",
+            approve=True,
+            output_fn=lambda _: None,
+        )
+
+        updated_manifest = load_canonical_manifest(self.target)
+        record = updated_manifest["files"][".awd-builder/canonical/agents/reviewer.md"]
+        self.assertEqual(record["sha256"], hashlib.sha256(reviewer.read_bytes()).hexdigest())
+        self.assertEqual(record["origin"], "generated")
+        self.assertEqual(record["sop_steps"], ["review-pr"])
+        mock_sync.assert_called_once()
+
+    def test_non_process_scope_still_requires_workflow_plan(self):
+        (self.target / "workflow-plan.yaml").unlink()
+
+        with self.assertRaisesRegex(WorkflowError, "workflow-plan.yaml not found"):
+            enhance_workflow(
+                self.target,
+                request_arg="Improve the workflow plan",
+                scope_arg="plan",
+                output_fn=lambda _: None,
+            )
 
     @patch("awd_builder.scaffold.enhance.sync_workflow")
     @patch("awd_builder.scaffold.enhance.run_agent")

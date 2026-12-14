@@ -262,13 +262,24 @@ def enhance_workflow(
         root, instructions_arg=instructions_arg, request_arg=request_arg
     )
     plan_path = resolve_plan_file(root, workflow_plan_arg)
-    old_plan = load_plan(plan_path)
-    generator = workflow_generator(old_plan)
-    model = old_plan.get("model")
-    ensure_canonical_layout(root, dry_run=dry_run, exclusions=workflow_sync_exclusions(old_plan))
-
     bp_path = resolve_blueprint_file(root, blueprint_arg)
     has_blueprint = bp_path.is_file()
+    missing_plan_for_process = (
+        not plan_path.is_file()
+        and has_blueprint
+        and scope_arg in {"auto", "process"}
+        and plan_path.resolve() == (root / PLAN_FILE).resolve()
+    )
+    if missing_plan_for_process:
+        blueprint_settings = load_blueprint(bp_path)
+        old_plan: dict[str, Any] = {}
+        generator = workflow_generator(blueprint_settings)
+        model = blueprint_settings.get("model")
+    else:
+        old_plan = load_plan(plan_path)
+        generator = workflow_generator(old_plan)
+        model = old_plan.get("model")
+    ensure_canonical_layout(root, dry_run=dry_run, exclusions=workflow_sync_exclusions(old_plan))
 
     target_files: list[str] = []
     if scope_arg == "auto":
@@ -284,11 +295,18 @@ def enhance_workflow(
             )
             return
         scope, rationale, target_files = classify_enhancement_scope(
-            root, request_text, plan=old_plan, has_blueprint=has_blueprint, generator=generator
+            root,
+            request_text,
+            plan={**old_plan, "model": model} if missing_plan_for_process else old_plan,
+            has_blueprint=has_blueprint,
+            generator=generator,
         )
         output_fn(f"Classified enhancement scope: {scope}" + (f" ({rationale})" if rationale else ""))
     else:
         scope = scope_arg
+
+    if missing_plan_for_process and scope != "process":
+        load_plan(plan_path)
 
     if scope == "process":
         if not has_blueprint:

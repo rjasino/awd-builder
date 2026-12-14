@@ -1,11 +1,13 @@
 """Enhance one canonical workflow file from a Markdown instruction plan."""
 
+import hashlib
 from pathlib import Path
 
 from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_GATES,
+    CANONICAL_MANIFEST,
     CANONICAL_SCRIPTS,
     CANONICAL_SKILLS,
     LEGACY_CANONICAL_AGENTS,
@@ -162,6 +164,7 @@ def enhance_canonical_files(
 
     resolved = [canonical_target(target, file_arg, dry_run=dry_run) for file_arg in file_args]
     model = workflow_plan.get("model")
+    manifest = None
     if protect_existing:
         from ..scaffold.manifest import check_canonical_status, load_canonical_manifest
 
@@ -185,25 +188,51 @@ def enhance_canonical_files(
         print(f"Would sync for: {', '.join(harnesses)}")
         return []
 
+    snapshots = {canonical_file: canonical_file.read_bytes() for canonical_file, _ in resolved}
+    manifest_path = target / CANONICAL_MANIFEST
+    manifest_snapshot = manifest_path.read_bytes() if manifest_path.is_file() else None
     updated_relatives = []
-    for canonical_file, canonical_relative in resolved:
-        prompt = build_enhance_prompt(canonical_relative, instructions_label, instructions)
-        print(f"Enhancing {canonical_relative} with {generator}...")
-        code, stdout, stderr = run_agent(
-            generator,
-            prompt,
-            target,
-            write=True,
-            timeout=ENHANCE_TIMEOUT,
-            model=model,
-        )
-        if code != 0:
-            output = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
-            reason = output[-800:] or f"exit code {code}"
-            raise WorkflowError(f"enhancement failed for {canonical_relative}: {reason}")
-        if not canonical_file.is_file():
-            raise WorkflowError(f"the generator removed the canonical file: {canonical_relative}")
-        updated_relatives.append(canonical_relative)
+    try:
+        for canonical_file, canonical_relative in resolved:
+            prompt = build_enhance_prompt(canonical_relative, instructions_label, instructions)
+            print(f"Enhancing {canonical_relative} with {generator}...")
+            code, stdout, stderr = run_agent(
+                generator,
+                prompt,
+                target,
+                write=True,
+                timeout=ENHANCE_TIMEOUT,
+                model=model,
+            )
+            if code != 0:
+                output = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
+                reason = output[-800:] or f"exit code {code}"
+                raise WorkflowError(f"enhancement failed for {canonical_relative}: {reason}")
+            if not canonical_file.is_file():
+                raise WorkflowError(f"the generator removed the canonical file: {canonical_relative}")
+            updated_relatives.append(canonical_relative)
+
+        if manifest is not None:
+            changed_manifest = False
+            for canonical_file, canonical_relative in resolved:
+                record = (manifest.get("files") or {}).get(canonical_relative)
+                if isinstance(record, dict):
+                    record["sha256"] = hashlib.sha256(canonical_file.read_bytes()).hexdigest()
+                    changed_manifest = True
+            if changed_manifest:
+                from ..scaffold.manifest import save_canonical_manifest
+
+                save_canonical_manifest(target, manifest)
+    except Exception:
+        for canonical_file, contents in snapshots.items():
+            canonical_file.parent.mkdir(parents=True, exist_ok=True)
+            canonical_file.write_bytes(contents)
+        if manifest_snapshot is None:
+            manifest_path.unlink(missing_ok=True)
+        else:
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_bytes(manifest_snapshot)
+        raise
 
     print(f"Enhanced {len(updated_relatives)} canonical file(s). Syncing harness outputs...")
     sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, workflow_plan)}
