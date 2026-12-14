@@ -33,6 +33,7 @@ awd_builder = [
     "resources/templates/*.yaml",
     "resources/templates/presets/*.yaml",
     "resources/skills/eval-creator/*.md",
+    "resources/skills/workflow-enhance/*.md",
     "resources/skills/workflow-memory/*.md",
     "resources/skills/workflow-trace/*.md",
     "resources/commands/*.md",

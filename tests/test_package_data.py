@@ -1,6 +1,7 @@
 """Verify bundled non-Python assets exist and load."""
 
 import unittest
+from pathlib import Path
 
 from awd_builder.core.constants import (
     ENHANCE_COMMAND_FILE,
@@ -41,6 +42,15 @@ class PackageDataTests(unittest.TestCase):
             with self.subTest(preset=preset_name):
                 plan = load_plan(path)
                 self.assertIn("name", plan)
+
+    def test_pyproject_package_data_includes_all_bundled_skills(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        pyproject_text = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
+        skills_root = repo_root / "src" / "awd_builder" / "resources" / "skills"
+        for skill_dir in sorted(p for p in skills_root.iterdir() if p.is_dir()):
+            expected = f'"resources/skills/{skill_dir.name}/*.md"'
+            with self.subTest(skill=skill_dir.name):
+                self.assertIn(expected, pyproject_text)
 
 
 if __name__ == "__main__":
