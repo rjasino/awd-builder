@@ -226,7 +226,7 @@ class ScriptsAndGatesTests(unittest.TestCase):
 
             self.assertIn("## Mandatory Gates", claude_agent)
             self.assertIn("require-paid-order", claude_agent)
-            self.assertIn("python .awd-builder/canonical/scripts/check-payment/run.py", claude_agent)
+            self.assertIn("sh .awd-builder/canonical/scripts/check-payment/run.sh", claude_agent)
             self.assertIn("## Mandatory Gates", codex_cmd)
             self.assertTrue(
                 any("codex: gate 'require-paid-order' on agent/fulfillment relies on prompt-level enforcement" in w for w in warnings)
@@ -261,7 +261,7 @@ class ScriptsAndGatesTests(unittest.TestCase):
             codex_skill = outputs[Path(".agents/skills/order-check/SKILL.md")].decode("utf-8")
 
             self.assertIn("## Mandatory Gates", claude_skill)
-            self.assertIn("python .awd-builder/canonical/scripts/check-payment/run.py", claude_skill)
+            self.assertIn("sh .awd-builder/canonical/scripts/check-payment/run.sh", claude_skill)
             self.assertIn("## Mandatory Gates", codex_skill)
             self.assertTrue(
                 any("codex: gate 'require-paid-order' on skill/order-check relies on prompt-level enforcement" in w for w in warnings)

@@ -10,7 +10,13 @@ from typing import Any
 
 import yaml
 
-from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS
+from ..core.constants import (
+    CANONICAL_GATES,
+    CANONICAL_SCRIPTS,
+    DEFAULT_SCRIPT_RUNTIME,
+    resolve_script_runtime,
+    resolved_scripts,
+)
 from ..plan.exclusions import component_sop_steps, components
 from .manifest import load_canonical_manifest, record_canonical_file, save_canonical_manifest
 from .prompts import print_step
@@ -24,7 +30,7 @@ ENTRYPOINTS = {
 
 def script_entrypoint(runtime: str) -> str:
     """Return the default entrypoint filename for a script runtime."""
-    return ENTRYPOINTS.get(runtime, "run.py")
+    return ENTRYPOINTS.get(runtime, ENTRYPOINTS[DEFAULT_SCRIPT_RUNTIME])
 
 
 def _python_starter(script):
@@ -79,16 +85,16 @@ def _node_starter(script):
 
 
 def _starter_content(script, runtime):
-    if runtime == "shell":
-        return _shell_starter(script)
+    if runtime == "python":
+        return _python_starter(script)
     if runtime == "node":
         return _node_starter(script)
-    return _python_starter(script)
+    return _shell_starter(script)
 
 
 def script_spec_data(script):
     """Build the canonical spec.yaml contents for a script definition."""
-    runtime = script.get("runtime", "python")
+    runtime = resolve_script_runtime(script)
     entry_name = script_entrypoint(runtime)
     return {
         "name": str(script["name"]),
@@ -111,7 +117,7 @@ def scaffold_scripts_and_gates(
     Returns the list of script definitions whose entrypoint file was newly created
     (or would be created during dry_run).
     """
-    scripts = plan.get("scripts") or []
+    scripts = resolved_scripts(plan)
     gates = plan.get("gates") or []
     if not scripts and not gates:
         return []
@@ -127,7 +133,7 @@ def scaffold_scripts_and_gates(
     created_scripts: list[dict[str, Any]] = []
     for script in scripts:
         name = str(script["name"])
-        runtime = script.get("runtime", "python")
+        runtime = script["runtime"]
         entry_name = script_entrypoint(runtime)
         script_dir = target / CANONICAL_SCRIPTS / name
         spec_path = script_dir / "spec.yaml"
@@ -232,7 +238,7 @@ def run_script_with_schema(
     """Execute a canonical script with JSON stdin and validate required input/output keys."""
     script_dir = Path(script_dir)
     spec = yaml.safe_load((script_dir / "spec.yaml").read_text(encoding="utf-8"))
-    runtime = spec.get("runtime", "python")
+    runtime = resolve_script_runtime(spec)
     entry = script_dir / spec.get("entrypoint", script_entrypoint(runtime))
     resolved_script_dir = script_dir.resolve()
     resolved_entry = entry.resolve()

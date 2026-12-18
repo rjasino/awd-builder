@@ -95,7 +95,7 @@ class CanonicalManifestTests(unittest.TestCase):
 
             for path in (
                 ".awd-builder/canonical/scripts/check-payment/spec.yaml",
-                ".awd-builder/canonical/scripts/check-payment/run.py",
+                ".awd-builder/canonical/scripts/check-payment/run.sh",
                 ".awd-builder/canonical/gates/require-payment.yaml",
             ):
                 self.assertEqual(manifest["files"][path]["sop_steps"], ["verify-payment"])

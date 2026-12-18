@@ -374,10 +374,12 @@ For building an application with [GitHub Spec Kit](https://github.com/github/spe
 For rules that must **never** vary (eligibility checks, payment verification, schema validation) or actions requiring **human approval**, define `scripts:` and `gates:` in `workflow-plan.yaml`:
 
 ```yaml
+script_runtime: shell   # optional plan-wide default: python | node | shell (default: shell)
+
 scripts:
   - name: check-payment
     description: Verify order payment status before fulfillment.
-    runtime: python
+    runtime: python     # optional per-script override: python | node | shell
     input_schema:
       type: object
       required: [order_id]
@@ -394,7 +396,7 @@ gates:
     on_fail: block
 ```
 
-`scaffold run` creates starter scripts under `.awd-builder/canonical/scripts/<name>/` (`spec.yaml` and `run.py` / `run.sh` / `run.js`) and gate definitions under `.awd-builder/canonical/gates/<name>.yaml`.
+`scaffold run` creates starter scripts under `.awd-builder/canonical/scripts/<name>/` (`spec.yaml` and `run.sh` / `run.py` / `run.js`) and gate definitions under `.awd-builder/canonical/gates/<name>.yaml`. A script's runtime resolves as: its own `runtime`, else the plan's `script_runtime`, else `shell`.
 
 **How scripts and gates are integrated and triggered:**
 

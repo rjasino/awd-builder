@@ -7,7 +7,9 @@ from ..core.constants import (
     CANONICAL_COMMANDS,
     CANONICAL_SCRIPTS,
     CANONICAL_SKILLS,
+    DEFAULT_SCRIPT_RUNTIME,
     MEMORY_SKILL_NAME,
+    resolve_script_runtime,
 )
 
 AGENT_FORMAT_HINTS = {
@@ -39,8 +41,8 @@ _RUNTIME_ENTRYPOINTS = {
 
 def _script_rel_path(script):
     name = str(script["name"])
-    runtime = script.get("runtime", "python")
-    entry = _RUNTIME_ENTRYPOINTS.get(runtime, "run.py")
+    runtime = resolve_script_runtime(script)
+    entry = _RUNTIME_ENTRYPOINTS.get(runtime, _RUNTIME_ENTRYPOINTS[DEFAULT_SCRIPT_RUNTIME])
     return (CANONICAL_SCRIPTS / name / entry).as_posix()
 
 
@@ -49,7 +51,7 @@ def build_script_prompt(script, *, sop_steps=None):
     import yaml
 
     name = str(script["name"])
-    runtime = script.get("runtime", "python")
+    runtime = resolve_script_runtime(script)
     rel_path = _script_rel_path(script)
     spec_rel = (CANONICAL_SCRIPTS / name / "spec.yaml").as_posix()
     input_schema = yaml.safe_dump(script.get("input_schema") or {"type": "object"}, sort_keys=False).strip()
@@ -86,7 +88,7 @@ def _format_wiring_context(scripts, gates):
             on_fail = str(gate.get("on_fail", "block")).upper()
             if gate.get("kind") == "script":
                 sname = str(gate["script"])
-                sdef = script_map.get(sname) or {"name": sname, "runtime": "python"}
+                sdef = script_map.get(sname) or {"name": sname}
                 rel = _script_rel_path(sdef)
                 gate_lines.append(
                     f"- {gate['name']} ({when}, on_fail={on_fail}): run `{rel}` with JSON on stdin."
@@ -288,6 +290,7 @@ def build_workflow_plan_from_blueprint_prompt(
         f"{harnesses_yaml}\n"
         f"{model_line}"
         f"blueprint: {blueprint_rel}\n"
+        "script_runtime: shell  # optional default for all scripts: python | node | shell (default shell)\n"
         "agents:\n"
         "  - name: <kebab-case>\n"
         "    description: <when to route to this agent>\n"
@@ -309,7 +312,7 @@ def build_workflow_plan_from_blueprint_prompt(
         "scripts:\n"
         "  - name: <kebab-case>\n"
         "    description: <what deterministic check this script performs>\n"
-        "    runtime: python\n"
+        "    runtime: shell  # python | node | shell (defaults to the plan-level script_runtime, else shell)\n"
         "    input_schema:\n"
         "      type: object\n"
         "      required: [<input-field>]\n"

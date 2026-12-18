@@ -13,6 +13,7 @@ from ..core.constants import (
     GATE_KINDS,
     GATE_PHASES,
     GENERATOR_NAMES,
+    DEFAULT_SCRIPT_RUNTIME,
     ITEM_KINDS,
     NAME_PATTERN,
     OPENCODE_MODEL_PATTERN,
@@ -114,6 +115,9 @@ def validate_plan(plan):
                         "when targeting Antigravity"
                     )
 
+    script_runtime = plan.get("script_runtime")
+    if "script_runtime" in plan and script_runtime not in SCRIPT_RUNTIMES:
+        raise WorkflowError(f"'script_runtime' must be one of: {', '.join(SCRIPT_RUNTIMES)}")
     script_names = check_scripts(plan.get("scripts"))
     check_gates(plan.get("gates"), script_names)
     sop_step_ids = check_sop(plan.get("sop"))
@@ -136,7 +140,7 @@ def check_scripts(scripts: list[dict[str, Any]] | None) -> set[str]:
         if name in names:
             raise WorkflowError(f"script name '{name}' is defined more than once")
         names.add(name)
-        runtime = item.get("runtime", "python")
+        runtime = item.get("runtime", DEFAULT_SCRIPT_RUNTIME)
         if runtime not in SCRIPT_RUNTIMES:
             raise WorkflowError(
                 f"script '{name}' runtime must be one of: {', '.join(SCRIPT_RUNTIMES)}"

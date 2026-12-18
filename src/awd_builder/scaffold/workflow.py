@@ -12,6 +12,7 @@ from ..core.constants import (
     TOOLS,
     TRACE_SKILL_DIR,
     TRACE_SKILL_NAME,
+    resolved_scripts,
 )
 from ..core.errors import WorkflowError
 from ..core.harnesses import resolve_active_agents_harness
@@ -132,7 +133,7 @@ def scaffold(plan, target, dry_run):
     print_step("Agents, skills and commands")
     default_model = plan.get("model")
     failures = []
-    all_scripts = plan.get("scripts") or []
+    all_scripts = resolved_scripts(plan)
     all_gates = plan.get("gates") or []
     for kind, item in components(plan):
         name = str(item["name"])

@@ -37,6 +37,23 @@ LEGACY_CANONICAL_COMMANDS = Path(".agents/commands")
 LEGACY_CANONICAL_SKILLS = Path(".agents/skills")
 ITEM_KINDS = ("agents", "skills", "commands")
 SCRIPT_RUNTIMES = ("python", "shell", "node")
+DEFAULT_SCRIPT_RUNTIME = "shell"
+
+
+def resolve_script_runtime(script, plan=None):
+    """Return a script's runtime: its own `runtime`, else the plan's `script_runtime`, else shell."""
+    runtime = script.get("runtime")
+    if runtime is None and plan:
+        runtime = plan.get("script_runtime")
+    return runtime if runtime is not None else DEFAULT_SCRIPT_RUNTIME
+
+
+def resolved_scripts(plan):
+    """Return the plan's script definitions with `runtime` resolved (copies; plan is not mutated)."""
+    return [
+        {**script, "runtime": resolve_script_runtime(script, plan)}
+        for script in (plan.get("scripts") or [])
+    ]
 GATE_KINDS = ("script", "approval")
 GATE_PHASES = ("before", "after")
 GATE_FAIL_ACTIONS = ("block", "escalate")

@@ -17,6 +17,7 @@ from ..core.constants import (
     CANONICAL_ROOT,
     CANONICAL_SCRIPTS,
     CANONICAL_SKILLS,
+    resolved_scripts,
 )
 from ..core.errors import WorkflowError
 from ..core.process import run_agent
@@ -123,14 +124,14 @@ def _reconcile_canonical_from_plan(
     generator = workflow_generator(new_plan)
     model = new_plan.get("model")
     manifest = load_canonical_manifest(target)
-    all_scripts = new_plan.get("scripts") or []
+    all_scripts = resolved_scripts(new_plan)
     all_gates = new_plan.get("gates") or []
 
     # 1. Scripts
-    old_scripts = {str(s["name"]): s for s in (old_plan.get("scripts") or [])}
+    old_scripts = {str(s["name"]): s for s in resolved_scripts(old_plan)}
     new_scripts = {str(s["name"]): s for s in all_scripts}
     for name, script in new_scripts.items():
-        runtime = script.get("runtime", "python")
+        runtime = script["runtime"]
         entry_rel = (CANONICAL_SCRIPTS / name / script_entrypoint(runtime)).as_posix()
         if name not in old_scripts:
             created = scaffold_scripts_and_gates({"scripts": [script], "gates": []}, target, dry_run, manifest)
@@ -148,7 +149,7 @@ def _reconcile_canonical_from_plan(
             old_entry_rel = (
                 CANONICAL_SCRIPTS
                 / name
-                / script_entrypoint(old_scripts[name].get("runtime", "python"))
+                / script_entrypoint(old_scripts[name]["runtime"])
             ).as_posix()
             spec_rel = (CANONICAL_SCRIPTS / name / "spec.yaml").as_posix()
             tracked_paths = (spec_rel, old_entry_rel, entry_rel)
@@ -192,7 +193,7 @@ def _reconcile_canonical_from_plan(
         if name not in new_scripts:
             script_dir = CANONICAL_SCRIPTS / name
             for rel_path in (
-                (script_dir / script_entrypoint(old_script.get("runtime", "python"))).as_posix(),
+                (script_dir / script_entrypoint(old_script["runtime"])).as_posix(),
                 (script_dir / "spec.yaml").as_posix(),
             ):
                 _prune_file(

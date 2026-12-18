@@ -8,7 +8,12 @@ from typing import Any, Iterable
 
 import yaml
 
-from ..core.constants import CANONICAL_GATES, CANONICAL_SCRIPTS, HARNESS_CAPABILITIES
+from ..core.constants import (
+    CANONICAL_GATES,
+    CANONICAL_SCRIPTS,
+    HARNESS_CAPABILITIES,
+    resolve_script_runtime,
+)
 
 PROMPT_ONLY_GATE_HARNESSES = {"codex", "pi", "github-copilot", "cursor"}
 
@@ -51,14 +56,14 @@ def matching_gates(gates: Iterable[dict[str, Any]], route: str) -> list[dict[str
 
 def _script_command(script_name, scripts):
     spec = scripts.get(script_name) or {}
-    runtime = spec.get("runtime", "python")
-    entry = spec.get("entrypoint", "run.py")
+    runtime = resolve_script_runtime(spec)
+    entry = spec.get("entrypoint") or {"python": "run.py", "node": "run.js"}.get(runtime, "run.sh")
     rel = (CANONICAL_SCRIPTS / script_name / entry).as_posix()
     if runtime == "node":
         return f"node {rel}"
-    if runtime == "shell":
-        return f"sh {rel}"
-    return f"python {rel}"
+    if runtime == "python":
+        return f"python {rel}"
+    return f"sh {rel}"
 
 
 def append_gate_instructions(
