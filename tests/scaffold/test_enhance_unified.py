@@ -542,6 +542,39 @@ class UnifiedEnhanceTests(unittest.TestCase):
         self.assertEqual((self.target / "workflow-plan.yaml").read_text(encoding="utf-8"), before)
         mock_sync.assert_not_called()
 
+    @patch("awd_builder.scaffold.enhance.sync_workflow")
+    @patch("awd_builder.scaffold.reconcile.run_agent")
+    @patch("awd_builder.scaffold.enhance.run_agent")
+    def test_process_enhance_extracts_yaml_wrapped_in_plan_prose(
+        self, mock_run_agent, mock_reconcile_agent, mock_sync
+    ):
+        updated_bp = _sample_blueprint()
+        updated_bp["sop"]["summary"] = "Review, scan, and ship changes."
+        bp_yaml = yaml.safe_dump(updated_bp, sort_keys=False)
+        plan_yaml = yaml.safe_dump(_sample_plan(), sort_keys=False)
+
+        mock_run_agent.side_effect = [
+            (
+                0,
+                "Please review the plan and confirm:\n```yaml\n" + bp_yaml + "```\n",
+                "",
+            ),
+            (0, plan_yaml, ""),
+        ]
+        mock_reconcile_agent.return_value = (0, "", "")
+
+        enhance_workflow(
+            self.target,
+            request_arg="Update SOP summary",
+            scope_arg="process",
+            approve=True,
+            output_fn=lambda _: None,
+        )
+
+        saved_bp = yaml.safe_load((self.target / "blueprint.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(saved_bp["sop"]["summary"], "Review, scan, and ship changes.")
+        mock_sync.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

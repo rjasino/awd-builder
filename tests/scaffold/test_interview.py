@@ -72,6 +72,19 @@ class InterviewTests(unittest.TestCase):
         self.assertTrue(extracted.startswith("name: order-triage"))
         self.assertFalse(extracted.endswith("```"))
 
+    def test_extract_yaml_text_strips_surrounding_prose(self):
+        raw = (
+            "Here is the updated blueprint.\n\n"
+            "Please review the plan and confirm:\n"
+            "```yaml\n"
+            "name: order-triage\n"
+            "generator: antigravity\n"
+            "```\n\n"
+            "Let me know if you want changes."
+        )
+        extracted = extract_yaml_text(raw)
+        self.assertEqual(extracted, "name: order-triage\ngenerator: antigravity")
+
     def test_run_interview_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)

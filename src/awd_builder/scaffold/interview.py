@@ -278,13 +278,16 @@ def build_interview_prompt(answers: dict[str, Any]) -> str:
 
 
 def extract_yaml_text(raw_text: str) -> str:
-    """Extract YAML text from model output, stripping optional code fences."""
+    """Extract YAML text from model output, stripping optional code fences and prose."""
     text = raw_text.strip()
-    fence_match = re.match(
-        r"^```(?:ya?ml)?\s*\n(.*?)\n```\s*$", text, re.DOTALL | re.IGNORECASE
-    )
-    if fence_match:
-        return fence_match.group(1).strip()
+    for pattern in (
+        r"^```(?:ya?ml)?\s*\n(.*?)\n```\s*$",
+        r"```ya?ml\s*\n(.*?)\n```",
+        r"```\s*\n(.*?)\n```",
+    ):
+        match = re.search(pattern, text, re.DOTALL | re.IGNORECASE)
+        if match:
+            return match.group(1).strip()
     return text
 
 
