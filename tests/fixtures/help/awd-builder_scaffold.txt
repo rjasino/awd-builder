@@ -7,6 +7,8 @@ positional arguments:
     interview  answer plain-language questions or ingest SOPs to generate
                blueprint.yaml
     run        scaffold the workflow described in the plan
+    runtime    change script runtime on an already-scaffolded workflow without
+               touching agents, skills, or commands
 
 options:
   -h, --help   show this help message and exit

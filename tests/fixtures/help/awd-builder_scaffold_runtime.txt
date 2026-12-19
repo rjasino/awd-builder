@@ -1,0 +1,18 @@
+usage: awd-builder scaffold runtime [-h] [--runtime {python,shell,node}]
+                                    [--script SCRIPT] [--plan PLAN]
+                                    [--dry-run]
+                                    [path]
+
+positional arguments:
+  path                  project folder (default: current folder)
+
+options:
+  -h, --help            show this help message and exit
+  --runtime {python,shell,node}
+                        target script runtime (python, shell, or node); omit
+                        to apply workflow-plan.yaml as-is
+  --script SCRIPT       retrofit only a single named script instead of the
+                        plan-level script_runtime
+  --plan PLAN           plan file, relative to the project folder (default:
+                        workflow-plan.yaml)
+  --dry-run             print planned script changes without modifying files
