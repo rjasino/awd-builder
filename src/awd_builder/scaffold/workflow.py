@@ -7,6 +7,7 @@ from ..core.constants import (
     DEFAULT_EXTERNAL_SKILLS,
     ENHANCE_SKILL_NAME,
     EVAL_CREATOR_DIR,
+    EVAL_CREATOR_SKILL_NAME,
     MEMORY_DIR,
     MEMORY_SKILL_NAME,
     TOOLS,
@@ -112,7 +113,7 @@ def scaffold(plan, target, dry_run):
                 print(f"  ok {skill}")
 
     print_step("Local skill: eval-creator")
-    eval_dst = target / tool["skills_dir"] / "eval-creator"
+    eval_dst = target / CANONICAL_SKILLS / EVAL_CREATOR_SKILL_NAME
     if dry_run:
         print(f"  would copy missing files from {EVAL_CREATOR_DIR} to {eval_dst} (existing files kept)")
     else:

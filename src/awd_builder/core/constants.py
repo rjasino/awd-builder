@@ -68,7 +68,8 @@ PLAN_PRESETS = {
     "software": RESOURCES_DIR / "templates" / "presets" / "software.yaml",
 }
 APP_PLAN_TEMPLATE = RESOURCES_DIR / "templates" / "app-workflow-plan.template.yaml"
-EVAL_CREATOR_DIR = RESOURCES_DIR / "skills" / "eval-creator"
+EVAL_CREATOR_SKILL_NAME = "eval-creator"
+EVAL_CREATOR_DIR = RESOURCES_DIR / "skills" / EVAL_CREATOR_SKILL_NAME
 MEMORY_SKILL_DIR = RESOURCES_DIR / "skills" / MEMORY_SKILL_NAME
 MEMORY_COMMAND_FILE = RESOURCES_DIR / "commands" / "memory.md"
 TRACE_SKILL_DIR = RESOURCES_DIR / "skills" / TRACE_SKILL_NAME
@@ -131,7 +132,7 @@ DEFAULT_EXTERNAL_SKILLS = (
     ("anthropics/skills", "skill-creator"),
     ("softaworks/agent-toolkit", "command-creator"),
 )
-DEFAULT_EXCLUDED_ROUTES = ("skill/eval-creator",)
+DEFAULT_EXCLUDED_ROUTES = (f"skill/{EVAL_CREATOR_SKILL_NAME}",)
 
 CAPABILITY_LEVELS = ("native", "instruction", "partial", "unsupported")
 

@@ -10,6 +10,7 @@ from ..core.constants import (
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
     EVAL_FILE,
+    LEGACY_CANONICAL_SKILLS,
     NAME_PATTERN,
     PLAN_FILE,
 )
@@ -22,6 +23,9 @@ from ..plan.exclusions import (
 )
 from ..sync.manifest import SYNC_MANIFEST, load_manifest
 from ..sync.markdown import component_name, markdown_parts
+
+# Sync writes agent/command skill fallbacks to the shared Agent Skills directory.
+FALLBACK_SKILLS_DIR = LEGACY_CANONICAL_SKILLS
 
 DEFAULT_RESULTS_FILE = "evals/results.json"
 
@@ -52,10 +56,10 @@ def generated_fallback_skill_names(target):
     for relative in load_manifest(target / SYNC_MANIFEST):
         if not isinstance(relative, str):
             continue
-        parts = Path(relative).parts
+        parts = Path(relative.replace("\\", "/")).parts
         if (
             len(parts) == 4
-            and parts[:2] == CANONICAL_SKILLS.parts
+            and parts[:2] == FALLBACK_SKILLS_DIR.parts
             and parts[-1] == "SKILL.md"
             and parts[2].startswith(("awd-agent-", "awd-command-"))
         ):

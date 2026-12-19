@@ -1,5 +1,6 @@
 """Verify bundled non-Python assets exist and load."""
 
+import re
 import unittest
 from pathlib import Path
 
@@ -51,6 +52,17 @@ class PackageDataTests(unittest.TestCase):
             expected = f'"resources/skills/{skill_dir.name}/*.md"'
             with self.subTest(skill=skill_dir.name):
                 self.assertIn(expected, pyproject_text)
+
+    def test_bundled_resources_do_not_use_legacy_canonical_sources(self):
+        resources = Path(__file__).resolve().parent.parent / "src" / "awd_builder" / "resources"
+        legacy = re.compile(r"\.agents/(?:agents|commands)\b")
+        for path in sorted(resources.rglob("*")):
+            if not path.is_file() or path.suffix not in {".md", ".yaml", ".yml", ".txt"}:
+                continue
+            text = path.read_text(encoding="utf-8")
+            for number, line in enumerate(text.splitlines(), 1):
+                if legacy.search(line) and "legacy" not in line.lower():
+                    self.fail(f"{path.name}:{number} references legacy canonical source: {line.strip()}")
 
 
 if __name__ == "__main__":

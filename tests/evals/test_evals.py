@@ -418,6 +418,24 @@ class EvalResultTests(unittest.TestCase):
                 self.assertFalse((copied_skills / "awd-command-review").exists())
                 self.assertFalse((copied_skills / "awd-agent-planner").exists())
 
+    def test_stale_fallback_skill_of_deleted_component_is_not_canonical(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            with redirect_stdout(StringIO()):
+                sync_workflow(target, ["pi"])
+            # Delete the source agent without re-syncing; its fallback skill stays on disk.
+            (target / ".awd-builder/canonical/agents/planner.md").unlink()
+            self.assertTrue((target / ".agents/skills/awd-agent-planner/SKILL.md").is_file())
+
+            from awd_builder.evals.components import generated_fallback_skill_names
+
+            self.assertIn("awd-agent-planner", generated_fallback_skill_names(target))
+            self.assertIn("awd-command-review", generated_fallback_skill_names(target))
+            routes = {f"{item['kind']}/{item['name']}" for item in load_canonical_components(target)}
+            self.assertNotIn("skill/awd-agent-planner", routes)
+            self.assertNotIn("skill/awd-command-review", routes)
+
     def test_eval_init_catalog_and_workspace_honor_exclusions(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
