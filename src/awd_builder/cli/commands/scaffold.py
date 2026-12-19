@@ -3,14 +3,17 @@
 import sys
 from pathlib import Path
 
-from ...core.constants import BLUEPRINT_FILE, GENERATOR_NAMES, PLAN_FILE, PLAN_PRESETS
+from ...core.constants import BLUEPRINT_FILE, GENERATOR_NAMES, PLAN_FILE, PLAN_PRESETS, SCRIPT_RUNTIMES
 from ...core.errors import WorkflowError
 from ...core.fs import write_template
-from ...plan.exclusions import workflow_generator, workflow_harnesses
+from ...core.harnesses import resolve_active_agents_harness
+from ...plan.exclusions import workflow_generator, workflow_harnesses, workflow_sync_exclusions
 from ...plan.loader import load_plan, resolve_plan_file
 from ...scaffold.blueprint_init import synthesize_workflow_plan
 from ...scaffold.interview import collect_interview_answers, run_interview
+from ...scaffold.scripts import retrofit_script_runtime
 from ...scaffold.workflow import scaffold
+from ...sync.engine import sync_workflow
 
 
 def run_init(args):
@@ -120,6 +123,36 @@ def run(args):
     return 0
 
 
+def run_runtime_cmd(args):
+    """Handle `awd-builder scaffold runtime`."""
+    target = Path(args.path).resolve()
+    try:
+        plan_path = resolve_plan_file(target, args.plan)
+        plan = load_plan(plan_path)
+        summary = retrofit_script_runtime(
+            plan,
+            target,
+            args.runtime,
+            script_name=args.script,
+            dry_run=args.dry_run,
+            plan_path=plan_path,
+        )
+        if not args.dry_run and summary["migrated"]:
+            harnesses = workflow_harnesses(plan)
+            exclusions = workflow_sync_exclusions(plan)
+            sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, plan)}
+            if exclusions:
+                sync_kwargs["exclusions"] = exclusions
+            sync_workflow(target, harnesses, **sync_kwargs)
+    except (WorkflowError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    if args.dry_run:
+        print("\nDry run complete. No files were changed.")
+    return 0
+
+
 def register(subparsers):
     """Register the `scaffold` subcommand."""
     parser = subparsers.add_parser("scaffold", help="create an agentic workflow from a plan file")
@@ -177,3 +210,23 @@ def register(subparsers):
     run_parser.add_argument("--plan", default=None, help=f"plan file, relative to the project folder (default: {PLAN_FILE})")
     run_parser.add_argument("--dry-run", action="store_true", help="print what would happen, including prompts, and change nothing")
     run_parser.set_defaults(func=run)
+
+    runtime_parser = actions.add_parser(
+        "runtime",
+        help="change script runtime on an already-scaffolded workflow without touching agents, skills, or commands",
+    )
+    runtime_parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
+    runtime_parser.add_argument(
+        "--runtime",
+        choices=SCRIPT_RUNTIMES,
+        default=None,
+        help="target script runtime (python, shell, or node); omit to apply workflow-plan.yaml as-is",
+    )
+    runtime_parser.add_argument(
+        "--script",
+        default=None,
+        help="retrofit only a single named script instead of the plan-level script_runtime",
+    )
+    runtime_parser.add_argument("--plan", default=None, help=f"plan file, relative to the project folder (default: {PLAN_FILE})")
+    runtime_parser.add_argument("--dry-run", action="store_true", help="print planned script changes without modifying files")
+    runtime_parser.set_defaults(func=run_runtime_cmd)

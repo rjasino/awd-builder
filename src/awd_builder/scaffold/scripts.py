@@ -11,13 +11,20 @@ from typing import Any
 import yaml
 
 from ..core.constants import (
+    CANONICAL_AGENTS,
+    CANONICAL_COMMANDS,
     CANONICAL_GATES,
+    CANONICAL_MANIFEST,
     CANONICAL_SCRIPTS,
+    CANONICAL_SKILLS,
     DEFAULT_SCRIPT_RUNTIME,
+    SCRIPT_RUNTIMES,
     resolve_script_runtime,
     resolved_scripts,
 )
+from ..core.errors import WorkflowError
 from ..plan.exclusions import component_sop_steps, components
+from ..plan.validation import validate_plan
 from .manifest import load_canonical_manifest, record_canonical_file, save_canonical_manifest
 from .prompts import print_step
 
@@ -286,3 +293,137 @@ def run_script_with_schema(
         return False, output, f"output schema missing required field(s): {', '.join(missing_out)}"
 
     return True, output, None
+
+
+def _is_starter_stub(entry_path: Path, script: dict[str, Any], runtime: str) -> bool:
+    """Return True when entry_path matches the generated starter stub for runtime."""
+    try:
+        current = entry_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return current == _starter_content(script, runtime)
+
+
+def _warn_stale_component_refs(target: Path, old_entry: str, output_fn) -> None:
+    """Warn if existing canonical agents/skills/commands still mention old_entry."""
+    for folder in (CANONICAL_AGENTS, CANONICAL_SKILLS, CANONICAL_COMMANDS):
+        root = target / folder
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*.md")):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if old_entry in text:
+                rel = path.relative_to(target).as_posix()
+                output_fn(f"  [warning] {rel} still mentions '{old_entry}' in prose")
+
+
+def retrofit_script_runtime(
+    plan: dict[str, Any],
+    target: Path,
+    runtime: str | None = None,
+    *,
+    script_name: str | None = None,
+    dry_run: bool = False,
+    plan_path: Path | None = None,
+    output_fn=print,
+) -> dict[str, Any]:
+    """Retrofit script runtimes on an already-scaffolded workflow without modifying agents, skills, or commands.
+
+    Returns a summary dict with keys: ``migrated``, ``kept_custom``, ``unchanged``.
+    """
+    target = Path(target)
+    if runtime is not None and runtime not in SCRIPT_RUNTIMES:
+        raise WorkflowError(f"runtime must be one of: {', '.join(SCRIPT_RUNTIMES)}")
+
+    if runtime is not None:
+        if script_name:
+            matched = [s for s in (plan.get("scripts") or []) if str(s.get("name")) == script_name]
+            if not matched:
+                raise WorkflowError(f"script '{script_name}' not found in workflow plan")
+            matched[0]["runtime"] = runtime
+        else:
+            plan["script_runtime"] = runtime
+        validate_plan(plan)
+        if plan_path is not None and not dry_run:
+            plan_path.write_text(yaml.safe_dump(plan, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    scripts = resolved_scripts(plan)
+    if script_name:
+        target_scripts = [s for s in scripts if str(s["name"]) == script_name]
+        if not target_scripts:
+            raise WorkflowError(f"script '{script_name}' not found in workflow plan")
+    else:
+        target_scripts = scripts
+
+    manifest = load_canonical_manifest(target) if not dry_run else None
+    summary: dict[str, list[str]] = {"migrated": [], "kept_custom": [], "unchanged": []}
+    stale_entries: set[str] = set()
+
+    for script in target_scripts:
+        name = str(script["name"])
+        new_runtime = script["runtime"]
+        new_entry = script_entrypoint(new_runtime)
+        script_dir = target / CANONICAL_SCRIPTS / name
+        spec_path = script_dir / "spec.yaml"
+
+        old_spec = yaml.safe_load(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else {}
+        if not isinstance(old_spec, dict):
+            old_spec = {}
+        old_runtime = resolve_script_runtime(old_spec) if old_spec else new_runtime
+        old_entry = str(old_spec.get("entrypoint") or script_entrypoint(old_runtime))
+
+        if old_runtime == new_runtime and (script_dir / new_entry).is_file():
+            summary["unchanged"].append(name)
+            continue
+
+        old_entry_path = script_dir / old_entry
+        new_entry_path = script_dir / new_entry
+        if old_entry_path.is_file() and not _is_starter_stub(old_entry_path, script, old_runtime):
+            output_fn(
+                f"  [warning] script '{name}' has custom implementation in "
+                f"{(CANONICAL_SCRIPTS / name / old_entry).as_posix()}; keeping custom script as is"
+            )
+            summary["kept_custom"].append(name)
+            continue
+
+        if dry_run:
+            output_fn(
+                f"  [would migrate] {name}: {old_runtime} ({old_entry}) -> {new_runtime} ({new_entry})"
+            )
+            summary["migrated"].append(name)
+            if old_entry != new_entry:
+                stale_entries.add(old_entry)
+            continue
+
+        script_dir.mkdir(parents=True, exist_ok=True)
+        new_entry_path.write_text(_starter_content(script, new_runtime), encoding="utf-8")
+        new_entry_rel = new_entry_path.relative_to(target).as_posix()
+        record_canonical_file(
+            manifest, new_entry_rel, new_entry_path.read_bytes(), sop_steps=component_sop_steps(script)
+        )
+        if old_entry != new_entry and old_entry_path.is_file():
+            old_entry_rel = old_entry_path.relative_to(target).as_posix()
+            old_entry_path.unlink()
+            (manifest.get("files") or {}).pop(old_entry_rel, None)
+            stale_entries.add(old_entry)
+
+        spec_path.write_text(yaml.safe_dump(script_spec_data(script), sort_keys=False), encoding="utf-8")
+        record_canonical_file(
+            manifest,
+            spec_path.relative_to(target).as_posix(),
+            spec_path.read_bytes(),
+            sop_steps=component_sop_steps(script),
+        )
+        output_fn(f"  [script] migrated {name}: {old_runtime} ({old_entry}) -> {new_runtime} ({new_entry})")
+        summary["migrated"].append(name)
+
+    if not dry_run and manifest is not None and (manifest.get("files") or (target / CANONICAL_MANIFEST).exists()):
+        save_canonical_manifest(target, manifest)
+
+    for old_entry in sorted(stale_entries):
+        _warn_stale_component_refs(target, old_entry, output_fn)
+
+    return summary
