@@ -299,7 +299,7 @@ def _is_starter_stub(entry_path: Path, script: dict[str, Any], runtime: str) -> 
     """Return True when entry_path matches the generated starter stub for runtime."""
     try:
         current = entry_path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeError):
         return False
     return current == _starter_content(script, runtime)
 
@@ -374,17 +374,35 @@ def retrofit_script_runtime(
             old_spec = {}
         old_runtime = resolve_script_runtime(old_spec) if old_spec else new_runtime
         old_entry = str(old_spec.get("entrypoint") or script_entrypoint(old_runtime))
+        old_entry_path = script_dir / old_entry
+        try:
+            if Path(old_entry).is_absolute() or ".." in Path(old_entry).parts:
+                raise ValueError
+            old_entry_path.resolve().relative_to(script_dir.resolve())
+        except (OSError, RuntimeError, ValueError):
+            raise WorkflowError(f"unsafe entrypoint for script '{name}': {old_entry}") from None
 
         if old_runtime == new_runtime and (script_dir / new_entry).is_file():
             summary["unchanged"].append(name)
             continue
 
-        old_entry_path = script_dir / old_entry
         new_entry_path = script_dir / new_entry
         if old_entry_path.is_file() and not _is_starter_stub(old_entry_path, script, old_runtime):
             output_fn(
                 f"  [warning] script '{name}' has custom implementation in "
                 f"{(CANONICAL_SCRIPTS / name / old_entry).as_posix()}; keeping custom script as is"
+            )
+            summary["kept_custom"].append(name)
+            continue
+
+        if new_entry_path.is_symlink() or (
+            new_entry_path != old_entry_path
+            and new_entry_path.exists()
+            and not _is_starter_stub(new_entry_path, script, new_runtime)
+        ):
+            output_fn(
+                f"  [warning] script '{name}' has an existing destination entrypoint in "
+                f"{(CANONICAL_SCRIPTS / name / new_entry).as_posix()}; keeping custom script as is"
             )
             summary["kept_custom"].append(name)
             continue

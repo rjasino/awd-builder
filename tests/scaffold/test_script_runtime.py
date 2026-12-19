@@ -12,6 +12,7 @@ from awd_builder.core.errors import WorkflowError
 from awd_builder.plan.validation import validate_plan
 from awd_builder.scaffold.manifest import load_canonical_manifest
 from awd_builder.scaffold.scripts import (
+    _starter_content,
     retrofit_script_runtime,
     scaffold_scripts_and_gates,
     script_spec_data,
@@ -211,6 +212,89 @@ class RetrofitRuntimeTests(unittest.TestCase):
             retrofit_script_runtime(plan, root, "python", output_fn=messages.append)
             self.assertEqual(components["agent"].read_text(encoding="utf-8"), original)
             self.assertTrue(any("still mentions 'run.sh'" in m for m in messages))
+
+    def test_retrofit_rejects_escaping_entrypoints(self):
+        for kind in ("absolute", "parent", "symlink", "symlink_dir"):
+            for dry_run in (False, True):
+                with self.subTest(kind=kind, dry_run=dry_run), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    plan = _plan()
+                    self._setup_scaffolded_project(root, plan)
+                    script_dir = root / ".awd-builder/canonical/scripts/check"
+                    outside = root / "outside.sh"
+                    outside.write_text(_starter_content(plan["scripts"][0], "shell"), encoding="utf-8")
+                    spec_path = script_dir / "spec.yaml"
+                    spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+                    if kind == "absolute":
+                        spec["entrypoint"] = str(outside)
+                    elif kind == "parent":
+                        spec["entrypoint"] = "../../../../outside.sh"
+                    elif kind == "symlink":
+                        (script_dir / "link.sh").symlink_to(outside)
+                        spec["entrypoint"] = "link.sh"
+                    else:
+                        (script_dir / "link").symlink_to(root, target_is_directory=True)
+                        spec["entrypoint"] = "link/outside.sh"
+                    spec_path.write_text(yaml.safe_dump(spec), encoding="utf-8")
+                    before = outside.read_bytes()
+
+                    with self.assertRaisesRegex(WorkflowError, "unsafe entrypoint"):
+                        retrofit_script_runtime(plan, root, "python", dry_run=dry_run)
+
+                    self.assertEqual(outside.read_bytes(), before)
+                    self.assertTrue((script_dir / "run.sh").is_file())
+                    self.assertFalse((script_dir / "run.py").exists())
+
+    def test_retrofit_preserves_existing_destination(self):
+        for kind in ("custom", "binary", "directory", "symlink", "dangling_symlink"):
+            for dry_run in (False, True):
+                with self.subTest(kind=kind, dry_run=dry_run), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    plan = _plan()
+                    self._setup_scaffolded_project(root, plan)
+                    script_dir = root / ".awd-builder/canonical/scripts/check"
+                    destination = script_dir / "run.py"
+                    outside = root / "outside.py"
+                    outside.write_text("custom outside", encoding="utf-8")
+                    if kind == "directory":
+                        destination.mkdir()
+                    elif kind in ("symlink", "dangling_symlink"):
+                        destination.symlink_to(outside if kind == "symlink" else root / "missing")
+                    else:
+                        destination.write_bytes(b"\xff" if kind == "binary" else b"custom implementation")
+                    before = destination.read_bytes() if destination.is_file() else None
+                    spec_before = (script_dir / "spec.yaml").read_bytes()
+                    messages = []
+
+                    summary = retrofit_script_runtime(plan, root, "python", dry_run=dry_run, output_fn=messages.append)
+
+                    self.assertEqual(summary["kept_custom"], ["check"])
+                    self.assertEqual(summary["migrated"], [])
+                    self.assertTrue(any("warning" in message for message in messages))
+                    self.assertTrue((script_dir / "run.sh").is_file())
+                    self.assertEqual((script_dir / "spec.yaml").read_bytes(), spec_before)
+                    self.assertEqual(outside.read_text(encoding="utf-8"), "custom outside")
+                    if before is not None:
+                        self.assertEqual(destination.read_bytes(), before)
+                    if kind in ("symlink", "dangling_symlink"):
+                        self.assertTrue(destination.is_symlink())
+                    if kind == "directory":
+                        self.assertTrue(destination.is_dir())
+
+    def test_retrofit_allows_existing_destination_starter(self):
+        plan = _plan()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._setup_scaffolded_project(root, plan)
+            script_dir = root / ".awd-builder/canonical/scripts/check"
+            destination = script_dir / "run.py"
+            destination.write_text(_starter_content(plan["scripts"][0], "python"), encoding="utf-8")
+
+            summary = retrofit_script_runtime(plan, root, "python")
+
+            self.assertEqual(summary["migrated"], ["check"])
+            self.assertFalse((script_dir / "run.sh").exists())
+            self.assertEqual(destination.read_text(encoding="utf-8"), _starter_content(plan["scripts"][0], "python"))
 
     def test_cli_scaffold_runtime_dry_run_and_apply(self):
         plan = _plan(
