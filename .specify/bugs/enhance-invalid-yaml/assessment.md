@@ -30,7 +30,7 @@ error: blueprint enhancement returned invalid YAML: mapping values are not allow
 3. `enhance_workflow` invokes `_run_yaml_generator(..., label="blueprint enhancement")` (`src/awd_builder/scaffold/enhance.py:322-324`), which calls `run_agent(..., write=False)`.
 4. The generator returns text containing `Please review the plan and confirm:` (either as prose before a YAML fence or as a plan-mode confirmation message without raw YAML), causing `yaml.safe_load(extract_yaml_text(stdout))` to raise `yaml.YAMLError`.
 
-[NEEDS CLARIFICATION: Which `generator` (`claude-code`, `antigravity`, `codex`, or `opencode`) is configured in the target project's `blueprint.yaml`, and whether the raw agent `stdout` included a fenced YAML block after `Please review the plan and confirm:` or omitted YAML altogether.]
+   (Note: The specific `generator` in `D:\Document\Projects\second-seat-real\blueprint.yaml` and its raw `stdout` were not inspected directly; see `fix.md` and `test.md` for how both prose-wrapped YAML fences and plan-mode confirmation prompts were addressed.)
 
 ## Suspected Code Paths
 
@@ -75,4 +75,4 @@ There are two compounding causes (confidence: **high**):
 
 ## Open Questions
 
-- [NEEDS CLARIFICATION: Which `generator` is configured in `D:\Document\Projects\second-seat-real\blueprint.yaml`, and did its raw output contain a YAML block after `Please review the plan and confirm:`?]
+- Resolved/superseded (see `fix.md` and `test.md`): `fix.md` updated `extract_yaml_text` to strip surrounding prose around fenced YAML blocks and updated `enhance_prompts.py` to suppress confirmation prompts without weakening `write=False` `plan` mode; live inspection of `D:\Document\Projects\second-seat-real` remained unexecuted (`test.md` result: `partial`).
