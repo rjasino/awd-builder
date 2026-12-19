@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder import enhance  # noqa: E402
-from awd_builder.lib import WorkflowError  # noqa: E402
-from awd_builder.sync.enhance import enhance_canonical_files  # noqa: E402
+from awd_builder.cli.commands.enhance import run as enhance_run  # noqa: E402
+from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.sync.enhance import canonical_target, enhance_canonical_files, enhance_component  # noqa: E402
 
 
 class EnhanceTests(unittest.TestCase):
@@ -50,7 +50,7 @@ class EnhanceTests(unittest.TestCase):
     def test_uses_configured_generator_and_model_then_syncs_harnesses(self, run_agent, sync_workflow):
         run_agent.return_value = (0, "", "")
         with redirect_stdout(StringIO()):
-            self.assertEqual(enhance.run(self.make_args()), 0)
+            self.assertEqual(enhance_run(self.make_args()), 0)
 
         call = run_agent.call_args
         self.assertEqual(call[0][0], "opencode")
@@ -69,7 +69,7 @@ class EnhanceTests(unittest.TestCase):
     @patch("awd_builder.sync.enhance.run_agent")
     def test_dry_run_does_not_call_generator_or_sync(self, run_agent, sync_workflow):
         with redirect_stdout(StringIO()):
-            self.assertEqual(enhance.run(self.make_args(dry_run=True)), 0)
+            self.assertEqual(enhance_run(self.make_args(dry_run=True)), 0)
         run_agent.assert_not_called()
         sync_workflow.assert_not_called()
 
@@ -84,7 +84,7 @@ class EnhanceTests(unittest.TestCase):
         legacy_file.write_text("legacy planner\n", encoding="utf-8")
 
         with redirect_stdout(StringIO()):
-            enhance.enhance_component(
+            enhance_component(
                 self.target,
                 file_arg=".agents/agents/planner.md",
                 instructions_arg="enhancement.md",
@@ -101,7 +101,7 @@ class EnhanceTests(unittest.TestCase):
     def test_generator_failure_does_not_sync(self, run_agent, sync_workflow):
         run_agent.return_value = (1, "", "generation failed")
         with redirect_stderr(StringIO()), redirect_stdout(StringIO()):
-            self.assertEqual(enhance.run(self.make_args()), 2)
+            self.assertEqual(enhance_run(self.make_args()), 2)
         sync_workflow.assert_not_called()
 
     @patch("awd_builder.sync.enhance.sync_workflow")
@@ -147,7 +147,7 @@ class EnhanceTests(unittest.TestCase):
     def test_rejects_target_outside_canonical_folders(self):
         (self.target / "other.md").write_text("not canonical\n", encoding="utf-8")
         with self.assertRaisesRegex(WorkflowError, "canonical workflow folders"):
-            enhance._canonical_target(self.target, "other.md")
+            canonical_target(self.target, "other.md")
 
     def test_accepts_scripts_and_gates_canonical_targets(self):
         (self.target / ".awd-builder/canonical/scripts/check").mkdir(parents=True)
@@ -157,14 +157,14 @@ class EnhanceTests(unittest.TestCase):
         gate_file = self.target / ".awd-builder/canonical/gates/pre-check.yaml"
         gate_file.write_text("name: pre-check\n", encoding="utf-8")
 
-        _, script_rel = enhance._canonical_target(self.target, ".awd-builder/canonical/scripts/check/run.py")
-        _, gate_rel = enhance._canonical_target(self.target, ".awd-builder/canonical/gates/pre-check.yaml")
+        _, script_rel = canonical_target(self.target, ".awd-builder/canonical/scripts/check/run.py")
+        _, gate_rel = canonical_target(self.target, ".awd-builder/canonical/gates/pre-check.yaml")
         self.assertEqual(script_rel, ".awd-builder/canonical/scripts/check/run.py")
         self.assertEqual(gate_rel, ".awd-builder/canonical/gates/pre-check.yaml")
 
     def test_rejects_missing_instructions_file(self):
         with redirect_stderr(StringIO()):
-            self.assertEqual(enhance.run(self.make_args(instructions="missing.md")), 2)
+            self.assertEqual(enhance_run(self.make_args(instructions="missing.md")), 2)
 
 
 if __name__ == "__main__":

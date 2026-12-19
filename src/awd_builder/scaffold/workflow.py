@@ -4,7 +4,6 @@ from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
-    DEFAULT_EXTERNAL_SKILLS,
     ENHANCE_SKILL_NAME,
     EVAL_CREATOR_DIR,
     EVAL_CREATOR_SKILL_NAME,
@@ -43,7 +42,6 @@ from .memory import copy_missing_files, install_memory_files
 from .prompts import build_prompt, build_script_prompt, print_step
 from .scripts import scaffold_scripts_and_gates, unreferenced_script_warnings
 
-EXTERNAL_SKILLS = DEFAULT_EXTERNAL_SKILLS
 AGENT_TIMEOUT = 900
 
 
@@ -154,7 +152,6 @@ def scaffold(plan, target, dry_run):
         prompt, rel_path = build_prompt(
             kind,
             item,
-            generator,
             agent_model,
             scripts=relevant_scripts,
             gates=item_gates,

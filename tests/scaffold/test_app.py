@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.app import app_integration_keys, ensure_tools, setup_speckit, validate_app_plan  # noqa: E402
-from awd_builder.lib import WorkflowError  # noqa: E402
+from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.scaffold.app import app_integration_keys, ensure_tools, setup_speckit, validate_app_plan  # noqa: E402
 
 
 class AppScaffoldIdempotencyTests(unittest.TestCase):

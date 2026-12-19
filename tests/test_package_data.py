@@ -5,17 +5,15 @@ import unittest
 from pathlib import Path
 
 from awd_builder.core.constants import (
+    APP_PLAN_TEMPLATE,
     ENHANCE_COMMAND_FILE,
     ENHANCE_SKILL_DIR,
-    PLAN_PRESETS,
-    TRACE_SKILL_DIR,
-)
-from awd_builder.lib import (
-    APP_PLAN_TEMPLATE,
     EVAL_CREATOR_DIR,
     MEMORY_COMMAND_FILE,
     MEMORY_SKILL_DIR,
+    PLAN_PRESETS,
     PLAN_TEMPLATE,
+    TRACE_SKILL_DIR,
 )
 from awd_builder.plan.loader import load_plan
 

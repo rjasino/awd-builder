@@ -16,13 +16,13 @@ from ..core.constants import (
 )
 from ..core.errors import WorkflowError
 from ..plan.exclusions import (
-    is_eval_route_excluded,
+    is_route_excluded,
     workflow_eval_exclusions,
     workflow_generator,
     workflow_harnesses,
 )
 from ..sync.manifest import SYNC_MANIFEST, load_manifest
-from ..sync.markdown import component_name, markdown_parts
+from ..sync.markdown import component_name, component_routes, markdown_parts
 
 # Sync writes agent/command skill fallbacks to the shared Agent Skills directory.
 FALLBACK_SKILLS_DIR = LEGACY_CANONICAL_SKILLS
@@ -84,12 +84,13 @@ def load_canonical_components(target, plan=None, *, include_routes=()):
     include_set = set(include_routes)
 
     for source in sorted((target / CANONICAL_AGENTS).glob("*.md")):
-        if is_eval_route_excluded(f"agent/{source.stem}", exclusions, include_routes=include_set):
+        if any(
+            is_route_excluded(route, exclusions, include_routes=include_set)
+            for route in component_routes("agent", source)
+        ):
             continue
         metadata, _ = canonical_parts(source)
         name = component_name(metadata, source)
-        if is_eval_route_excluded(f"agent/{name}", exclusions, include_routes=include_set):
-            continue
         agent_items.append({
             "kind": "agent",
             "name": name,
@@ -98,12 +99,13 @@ def load_canonical_components(target, plan=None, *, include_routes=()):
         })
 
     for source in sorted((target / CANONICAL_COMMANDS).glob("*.md")):
-        if is_eval_route_excluded(f"command/{source.stem}", exclusions, include_routes=include_set):
+        if any(
+            is_route_excluded(route, exclusions, include_routes=include_set)
+            for route in component_routes("command", source)
+        ):
             continue
         metadata, _ = canonical_parts(source)
         name = component_name(metadata, source)
-        if is_eval_route_excluded(f"command/{name}", exclusions, include_routes=include_set):
-            continue
         command_items.append({
             "kind": "command",
             "name": name,
@@ -118,7 +120,7 @@ def load_canonical_components(target, plan=None, *, include_routes=()):
         if source.parent.name in fallback_skill_names:
             continue
         name = source.parent.name
-        if is_eval_route_excluded(f"skill/{name}", exclusions, include_routes=include_set):
+        if is_route_excluded(f"skill/{name}", exclusions, include_routes=include_set):
             continue
         metadata, _ = canonical_parts(source)
         if not NAME_PATTERN.fullmatch(name):
@@ -177,7 +179,7 @@ def populate_eval_workspace(
     excluded_skill_dirs = set()
     if skills_source.is_dir():
         for source in skills_source.rglob("SKILL.md"):
-            if is_eval_route_excluded(
+            if is_route_excluded(
                 f"skill/{source.parent.name}",
                 exclusions,
                 include_routes=include_set,

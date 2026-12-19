@@ -59,6 +59,8 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
     model=None uses the CLI's default model.
     Returns (returncode, stdout, stderr).
     """
+    if tool_name not in TOOLS:
+        raise WorkflowError(f"unknown tool '{tool_name}'")
     tool = TOOLS[tool_name]
     exe = find_executable(tool["cli"])
     model_args = ["--model", model] if model else []
@@ -108,18 +110,21 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
             return 1, "", stderr or "Antigravity returned no response text"
         return code, response, stderr
 
-    with tempfile.TemporaryDirectory() as temp_dir:
-        prompt_file = Path(temp_dir) / "prompt.md"
-        prompt_file.write_text(prompt, encoding="utf-8")
-        args = [exe, "run"]
-        if tool_name == "opencode" and agent:
-            # Ignore a project's workflow default agent (for example, game-producer)
-            # for awd-builder automation; use OpenCode's standard build agent.
-            args += ["--agent", agent]
-        if write:
-            args.append("--auto")
-        args += [*model_args, "--file", str(prompt_file), "Follow the attached instructions."]
-        return run(args, cwd, {"stdin": subprocess.DEVNULL}, timeout)
+    if tool_name == "opencode":
+        with tempfile.TemporaryDirectory() as temp_dir:
+            prompt_file = Path(temp_dir) / "prompt.md"
+            prompt_file.write_text(prompt, encoding="utf-8")
+            args = [exe, "run"]
+            if agent:
+                # Ignore a project's workflow default agent (for example, game-producer)
+                # for awd-builder automation; use OpenCode's standard build agent.
+                args += ["--agent", agent]
+            if write:
+                args.append("--auto")
+            args += [*model_args, "--file", str(prompt_file), "Follow the attached instructions."]
+            return run(args, cwd, {"stdin": subprocess.DEVNULL}, timeout)
+
+    raise WorkflowError(f"unknown tool '{tool_name}'")
 
 
 def _extract_antigravity_result(stdout):
@@ -140,21 +145,6 @@ def _extract_antigravity_result(stdout):
         if item.get("event") == "result" and isinstance(item.get("result"), dict):
             result_payload = item["result"]
     return result_payload
-
-
-def run_codex_eval(prompt, cwd, *, timeout):
-    """Run one routing case with Codex in a non-interactive read-only sandbox."""
-    exe = find_executable("codex")
-    args = [
-        exe,
-        "exec",
-        "--sandbox",
-        "read-only",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "-",
-    ]
-    return run(args, cwd, {"input": prompt}, timeout)
 
 
 def run(args, cwd, stdin_options, timeout):

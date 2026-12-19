@@ -23,6 +23,7 @@ from .gates import (
 from .markdown import (
     component_description,
     component_name,
+    component_routes,
     markdown_parts,
     toml_key,
     toml_value,
@@ -144,11 +145,7 @@ def is_component_excluded(kind, source, exclusions):
     """Return True when a canonical component file matches any exclusion pattern."""
     if not exclusions:
         return False
-    if is_route_excluded(f"{kind}/{source.stem}", exclusions):
-        return True
-    metadata, _ = markdown_parts(source)
-    name = component_name(metadata, source)
-    return is_route_excluded(f"{kind}/{name}", exclusions)
+    return any(is_route_excluded(route, exclusions) for route in component_routes(kind, source))
 
 
 def skill_outputs(harness, source_dir, *, exclusions=(), gates=(), scripts=None):

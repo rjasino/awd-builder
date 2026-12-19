@@ -232,7 +232,7 @@ def _reconcile_canonical_from_plan(
         if (kind, name) not in old_comp or not (target / rel_path).is_file():
             item_gates = matching_gates(all_gates, f"{kind}/{name}")
             prompt, _ = build_prompt(
-                kind, item, generator, item.get("model") if kind == "agent" else None, scripts=all_scripts, gates=item_gates
+                kind, item, item.get("model") if kind == "agent" else None, scripts=all_scripts, gates=item_gates
             )
             if dry_run:
                 output_fn(f"  [would create] {rel_path}")

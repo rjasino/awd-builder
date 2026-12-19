@@ -6,12 +6,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.lib import (
-    WorkflowError,
-    run_agent,
-    run_codex_eval,
-    validate_eval_harness_installed,
-)  # noqa: E402
+from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.core.process import run_agent, validate_eval_harness_installed  # noqa: E402
 
 
 class RunAgentTests(unittest.TestCase):
@@ -41,7 +37,7 @@ class RunAgentTests(unittest.TestCase):
         cwd = Path.cwd()
         with patch("awd_builder.core.process.find_executable", return_value="codex"), \
                 patch("awd_builder.core.process.run", return_value=(0, "ROUTE: agent/planner", "")) as run:
-            result = run_codex_eval(prompt, cwd, timeout=30)
+            result = run_agent("codex", prompt, cwd, write=False, timeout=30, model=None)
 
         self.assertEqual(result, (0, "ROUTE: agent/planner", ""))
         args, actual_cwd, stdin_options, timeout = run.call_args[0]
@@ -56,6 +52,10 @@ class RunAgentTests(unittest.TestCase):
         self.assertEqual(actual_cwd, cwd)
         self.assertEqual(stdin_options, {"input": prompt})
         self.assertEqual(timeout, 30)
+
+    def test_run_agent_raises_on_unknown_tool(self):
+        with self.assertRaisesRegex(WorkflowError, "unknown tool"):
+            run_agent("unknown-tool", "hi", Path.cwd(), write=False, timeout=30)
 
     def test_opencode_automation_uses_builtin_build_agent(self):
         with patch("awd_builder.core.process.find_executable", return_value="opencode"), \

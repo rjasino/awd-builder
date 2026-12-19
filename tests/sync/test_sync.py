@@ -8,8 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.lib import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS, WorkflowError  # noqa: E402
-from awd_builder.sync import run as sync_run, sync_workflow  # noqa: E402
+from awd_builder.core.constants import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS  # noqa: E402
+from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.sync import component_routes, run as sync_run, sync_workflow  # noqa: E402
 
 
 class SyncTests(unittest.TestCase):
@@ -630,6 +631,23 @@ class SyncTests(unittest.TestCase):
             self.assertFalse((target / ".claude/skills/eval-creator").exists())
             self.assertFalse((target / ".claude/skills/skill-creator").exists())
             self.assertFalse((target / ".claude/skills/command-creator").exists())
+
+    def test_component_routes_yields_stem_and_frontmatter_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            agent = target / "planner-file.md"
+            agent.write_text("---\nname: planner\ndescription: Plans\n---\n\nBody.\n", encoding="utf-8")
+            self.assertEqual(list(component_routes("agent", agent)), ["agent/planner-file", "agent/planner"])
+
+            same = target / "reviewer.md"
+            same.write_text("---\nname: reviewer\ndescription: Reviews\n---\n\nBody.\n", encoding="utf-8")
+            self.assertEqual(list(component_routes("command", same)), ["command/reviewer"])
+
+            skill_dir = target / "my-skill"
+            skill_dir.mkdir()
+            skill_file = skill_dir / "SKILL.md"
+            skill_file.write_text("---\nname: my-skill\ndescription: Skill\n---\n\nBody.\n", encoding="utf-8")
+            self.assertEqual(list(component_routes("skill", skill_file)), ["skill/my-skill"])
 
 
 if __name__ == "__main__":

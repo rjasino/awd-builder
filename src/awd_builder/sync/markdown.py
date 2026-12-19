@@ -2,6 +2,7 @@
 
 import json
 import re
+from pathlib import Path
 
 import yaml
 
@@ -79,3 +80,17 @@ def component_name(metadata, path):
     if not NAME_PATTERN.fullmatch(name):
         raise WorkflowError(f"invalid component name '{name}' in {path}")
     return name
+
+
+def component_routes(kind, path):
+    """Yield candidate canonical routes for a component file (stem first, then frontmatter name)."""
+    path = Path(path)
+    if kind == "skill":
+        yield f"skill/{path.parent.name}"
+        return
+    stem_route = f"{kind}/{path.stem}"
+    yield stem_route
+    metadata, _ = markdown_parts(path)
+    name_route = f"{kind}/{component_name(metadata, path)}"
+    if name_route != stem_route:
+        yield name_route

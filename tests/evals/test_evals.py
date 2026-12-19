@@ -24,7 +24,8 @@ from awd_builder.evals import (  # noqa: E402
 )
 from awd_builder.evals.components import populate_eval_workspace as _populate_eval_workspace  # noqa: E402
 from awd_builder.evals.runner import eval_runtime_workspace  # noqa: E402
-from awd_builder.lib import WorkflowError, load_plan  # noqa: E402
+from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.plan.loader import load_plan  # noqa: E402
 from awd_builder.sync import sync_workflow  # noqa: E402
 
 
@@ -570,15 +571,16 @@ class EvalResultTests(unittest.TestCase):
                 sync_workflow(target, ["codex"])
 
             with patch(
-                "awd_builder.evals.runner.run_codex_eval",
+                "awd_builder.evals.runner.run_agent",
                 return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
             ) as codex, redirect_stdout(StringIO()):
                 result = run(self.make_args(target, harness="codex", no_analysis=True))
 
             self.assertEqual(result, 0)
             codex.assert_called_once()
-            self.assertIn("command/review: Review changes", codex.call_args[0][0])
-            self.assertNotIn("skill/awd-command-review:", codex.call_args[0][0])
+            self.assertEqual(codex.call_args[0][0], "codex")
+            self.assertIn("command/review: Review changes", codex.call_args[0][1])
+            self.assertNotIn("skill/awd-command-review:", codex.call_args[0][1])
             payload = json.loads((target / DEFAULT_RESULTS_FILE).read_text(encoding="utf-8"))
             self.assertEqual(payload["eval_harness"], "codex")
             self.assertEqual(payload["results"][0]["actual"], "command/review")

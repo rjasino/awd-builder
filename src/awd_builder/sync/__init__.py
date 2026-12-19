@@ -13,13 +13,12 @@ from .manifest import (
     SYNC_MANIFEST,
     adopt_existing_files,
     load_manifest,
-    load_manifest as _load_manifest,
     manifest_outputs,
 )
 from .markdown import (
-    component_name as _component_name,
+    component_name,
+    component_routes,
     markdown_parts,
-    markdown_parts as _markdown_parts,
     toml_key,
     toml_value,
     yaml_frontmatter,
@@ -32,7 +31,7 @@ def run(args):
     try:
         plan_path = target / args.plan
         if Path(args.plan).name == APP_PLAN_FILE:
-            from ..app import app_harnesses, load_app_plan
+            from ..scaffold.app import app_harnesses, load_app_plan
 
             plan = load_app_plan(plan_path)
             harnesses = app_harnesses(plan)
@@ -94,11 +93,10 @@ def register(subparsers):
 __all__ = [
     "SPEC_KIT_INTEGRATIONS",
     "SYNC_MANIFEST",
-    "_component_name",
-    "_load_manifest",
-    "_markdown_parts",
     "adopt_existing_files",
     "build_outputs",
+    "component_name",
+    "component_routes",
     "ensure_canonical_layout",
     "load_manifest",
     "manifest_outputs",

@@ -9,8 +9,8 @@ from ..core.fs import write_template
 from ..plan.exclusions import workflow_generator, workflow_harnesses
 from ..plan.loader import load_plan
 from .memory import copy_missing_files, ensure_gitignore, install_memory_files
-from .prompts import AGENT_FORMAT_HINTS, MEMORY_AGENT_POLICY, build_prompt, item_path, print_step
-from .workflow import AGENT_TIMEOUT, EXTERNAL_SKILLS, scaffold
+from .prompts import CANONICAL_AGENT_FORMAT_HINT, MEMORY_AGENT_POLICY, build_prompt, item_path, print_step
+from .workflow import AGENT_TIMEOUT, scaffold
 
 
 def run_init(args):
@@ -67,9 +67,8 @@ def register(subparsers):
 
 
 __all__ = [
-    "AGENT_FORMAT_HINTS",
     "AGENT_TIMEOUT",
-    "EXTERNAL_SKILLS",
+    "CANONICAL_AGENT_FORMAT_HINT",
     "MEMORY_AGENT_POLICY",
     "build_prompt",
     "copy_missing_files",

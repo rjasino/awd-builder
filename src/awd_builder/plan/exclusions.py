@@ -115,11 +115,6 @@ def is_route_excluded(route, exclusions, *, include_routes=()):
     return any(fnmatchcase(route, pattern) for pattern in exclusions)
 
 
-def is_eval_route_excluded(route, exclusions, *, include_routes=()):
-    """Return True when a canonical route matches an exclusion pattern and is not explicitly included."""
-    return is_route_excluded(route, exclusions, include_routes=include_routes)
-
-
 def components(plan):
     """Yield (kind, item) for every agent, skill and command, with kind singular."""
     for kind in ITEM_KINDS:

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from awd_builder.lib import (  # noqa: E402
+from awd_builder.core.constants import (  # noqa: E402
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
@@ -17,8 +17,8 @@ from awd_builder.lib import (  # noqa: E402
     MEMORY_GITIGNORE,
     MEMORY_SKILL_NAME,
     TOOLS,
-    WorkflowError,
 )
+from awd_builder.core.errors import WorkflowError  # noqa: E402
 from awd_builder.scaffold import (  # noqa: E402
     build_prompt,
     ensure_gitignore,
@@ -95,7 +95,6 @@ class MemoryScaffoldTests(unittest.TestCase):
         prompt, _ = build_prompt(
             "agent",
             {"name": "planner", "description": "Plans work", "instructions": "Make a plan."},
-            "claude-code",
         )
         self.assertIn("workflow-memory", prompt)
         self.assertIn("workflow-memory", prompt)
@@ -104,13 +103,12 @@ class MemoryScaffoldTests(unittest.TestCase):
 
     def test_agent_prompt_only_uses_an_explicit_agent_model(self):
         item = {"name": "planner", "description": "Plans work", "instructions": "Make a plan."}
-        prompt, _ = build_prompt("agent", item, "opencode")
+        prompt, _ = build_prompt("agent", item)
         self.assertNotIn("`model` frontmatter", prompt)
 
         prompt, _ = build_prompt(
             "agent",
             item,
-            "opencode",
             "opencode-go/claude-haiku-5-5",
         )
         self.assertIn(
