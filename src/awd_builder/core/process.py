@@ -84,22 +84,22 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
         args = [
             exe,
             "-p",
-            prompt,
+            "",
+            "--input-format",
+            "stream-json",
             "--output-format",
-            "json",
+            "stream-json",
             "--mode",
             "accept-edits" if write else "plan",
             *model_args,
         ]
-        code, stdout, stderr = run(args, cwd, {"stdin": subprocess.DEVNULL}, timeout)
+        stream_input = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+        code, stdout, stderr = run(args, cwd, {"input": stream_input}, timeout)
         if code != 0:
             return code, stdout, stderr
-        try:
-            payload = json.loads(stdout)
-        except (TypeError, json.JSONDecodeError):
+        payload = _extract_antigravity_result(stdout)
+        if payload is None:
             return 1, "", stderr or "Antigravity returned invalid JSON output"
-        if not isinstance(payload, dict):
-            return 1, "", stderr or "Antigravity returned an invalid JSON response"
         if payload.get("status") != "SUCCESS":
             detail = payload.get("error") or f"Antigravity finished with status {payload.get('status', 'unknown')}"
             return 1, "", "\n".join(part for part in (stderr, str(detail)) if part)
@@ -120,6 +120,26 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
             args.append("--auto")
         args += [*model_args, "--file", str(prompt_file), "Follow the attached instructions."]
         return run(args, cwd, {"stdin": subprocess.DEVNULL}, timeout)
+
+
+def _extract_antigravity_result(stdout):
+    """Extract the terminal result payload from Antigravity stream-json output."""
+    if not isinstance(stdout, str) or not stdout.strip():
+        return None
+    result_payload = None
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            item = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        if item.get("event") == "result" and isinstance(item.get("result"), dict):
+            result_payload = item["result"]
+    return result_payload
 
 
 def run_codex_eval(prompt, cwd, *, timeout):

@@ -101,11 +101,16 @@ class RunAgentTests(unittest.TestCase):
         self.assertEqual(timeout, 30)
 
     def test_antigravity_generator_uses_json_output_and_extracts_response(self):
-        response = {"status": "SUCCESS", "response": "done"}
+        ndjson = "\n".join(
+            [
+                json.dumps({"event": "init", "conversation_id": "conv-1"}),
+                json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "done"}}),
+            ]
+        )
         with patch("awd_builder.core.process.find_executable", return_value="agy"), \
                 patch(
                     "awd_builder.core.process.run",
-                    return_value=(0, json.dumps(response), ""),
+                    return_value=(0, ndjson, ""),
                 ) as run:
             result = run_agent(
                 "antigravity",
@@ -118,20 +123,27 @@ class RunAgentTests(unittest.TestCase):
 
         self.assertEqual(result, (0, "done", ""))
         args = run.call_args[0][0]
-        self.assertEqual(args[:2], ["agy", "-p"])
+        stdin_options = run.call_args[0][2]
+        self.assertEqual(args[:3], ["agy", "-p", ""])
+        self.assertIn("--input-format", args)
         self.assertIn("--output-format", args)
-        self.assertIn("json", args)
+        self.assertIn("stream-json", args)
         self.assertIn("--mode", args)
         self.assertIn("accept-edits", args)
         self.assertIn("--model", args)
         self.assertIn("gemini-example", args)
+        self.assertEqual(
+            json.loads(stdin_options["input"]),
+            {"event": "user", "message": {"content": "Write the canonical workflow file."}},
+        )
 
     def test_antigravity_read_only_run_uses_plan_mode_and_surfaces_json_errors(self):
+        ndjson = json.dumps({"event": "result", "result": {"status": "ERROR", "error": "not trusted"}})
         with patch("awd_builder.core.process.find_executable", return_value="agy"), \
                 patch(
                     "awd_builder.core.process.run",
-                    return_value=(0, json.dumps({"status": "ERROR", "error": "not trusted"}), ""),
-                ):
+                    return_value=(0, ndjson, ""),
+                ) as run:
             result = run_agent(
                 "antigravity",
                 "Choose a route.",
@@ -142,6 +154,34 @@ class RunAgentTests(unittest.TestCase):
             )
 
         self.assertEqual(result, (1, "", "not trusted"))
+        args = run.call_args[0][0]
+        self.assertIn("plan", args)
+
+    def test_antigravity_long_prompt_is_sent_via_stdin_not_cli_args(self):
+        long_prompt = "x" * 40000
+        ndjson = json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "ok"}})
+        with patch("awd_builder.core.process.find_executable", return_value="agy"), \
+                patch(
+                    "awd_builder.core.process.run",
+                    return_value=(0, ndjson, ""),
+                ) as run:
+            result = run_agent(
+                "antigravity",
+                long_prompt,
+                Path.cwd(),
+                write=False,
+                timeout=30,
+            )
+
+        self.assertEqual(result, (0, "ok", ""))
+        args = run.call_args[0][0]
+        stdin_options = run.call_args[0][2]
+        self.assertNotIn(long_prompt, args)
+        self.assertLess(sum(len(part) for part in args), 1024)
+        self.assertEqual(
+            json.loads(stdin_options["input"]),
+            {"event": "user", "message": {"content": long_prompt}},
+        )
 
     def test_claude_code_invocation_is_unchanged(self):
         with patch("awd_builder.core.process.find_executable", return_value="claude"), \
