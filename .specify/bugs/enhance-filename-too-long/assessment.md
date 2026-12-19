@@ -63,4 +63,4 @@ In `src/awd_builder/core/process.py:83-94`, the `antigravity` branch of `run_age
 
 ## Open Questions
 
-- [NEEDS CLARIFICATION: Confirm in `/speckit-bug-fix` whether `agy -p` / `agy -p -` supports plain-text stdin directly, or whether `--input-format stream-json --output-format stream-json` is required.]
+- Resolved (see `fix.md` and `test.md`): Confirmed against live `agy` that `-p -` treats `"-"` as a literal prompt, and `agy` requires `-p "" --input-format stream-json --output-format stream-json` with NDJSON `{"event": "user", "message": {"content": prompt}}` on `stdin`. Verified live with a 45,030-character prompt.
