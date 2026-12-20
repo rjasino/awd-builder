@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+from .harnesses import HARNESS_SPECS
+
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 OPENCODE_MODEL_PATTERN = re.compile(r"^[^\s#/]+/[^\s#]+(?:#[^\s#]+)?$")
 EVAL_ROUTE_PATTERN = re.compile(r"^(agent|skill|command)/(?:[a-z0-9*?]+(?:-[a-z0-9*?]+)*)$")
@@ -114,17 +116,18 @@ TOOLS = {
 
 # Keep HARNESS_NAMES as the Spec Kit/app integration set. Workflow plans have
 # their own targets because Antigravity is not a Spec Kit integration.
-HARNESS_NAMES = (
-    "opencode",
-    "claude-code",
-    "codex",
-    "github-copilot",
-    "pi",
-    "cursor",
+HARNESS_NAMES = tuple(
+    name for name, spec in HARNESS_SPECS.items() if spec.speckit_key is not None
 )
-WORKFLOW_HARNESS_NAMES = (*HARNESS_NAMES, "antigravity")
-HARNESS_ALIASES = {"agy": "antigravity"}
-AGENTS_DIR_HARNESSES = ("antigravity", "opencode", "codex", "github-copilot", "pi")
+WORKFLOW_HARNESS_NAMES = tuple(HARNESS_SPECS.keys())
+HARNESS_ALIASES = {
+    alias: spec.name
+    for spec in HARNESS_SPECS.values()
+    for alias in spec.aliases
+}
+AGENTS_DIR_HARNESSES = tuple(
+    name for name, spec in HARNESS_SPECS.items() if spec.uses_agents_dir
+)
 GENERATOR_NAMES = tuple(TOOLS)
 EVAL_HARNESS_NAMES = ("opencode", "claude-code", "codex", "antigravity")
 ANTIGRAVITY_AGENT_MODELS = ("inherit", "flash", "pro")
@@ -137,67 +140,5 @@ DEFAULT_EXCLUDED_ROUTES = (f"skill/{EVAL_CREATOR_SKILL_NAME}",)
 CAPABILITY_LEVELS = ("native", "instruction", "partial", "unsupported")
 
 HARNESS_CAPABILITIES = {
-    "claude-code": {
-        "agents": "native",
-        "skills": "native",
-        "commands": "native",
-        "script_gates": "native",
-        "approval_gates": "native",
-        "multimodal_sop": "native",
-        "notes": "Supports native agents, skills, commands, and gate definitions.",
-    },
-    "opencode": {
-        "agents": "native",
-        "skills": "native",
-        "commands": "native",
-        "script_gates": "native",
-        "approval_gates": "native",
-        "multimodal_sop": "native",
-        "notes": "Supports native subagents, skills, commands, and gate definitions.",
-    },
-    "antigravity": {
-        "agents": "native",
-        "skills": "native",
-        "commands": "native",
-        "script_gates": "partial",
-        "approval_gates": "partial",
-        "multimodal_sop": "native",
-        "notes": "Command routes rely on prompt-level gate enforcement.",
-    },
-    "codex": {
-        "agents": "native",
-        "skills": "native",
-        "commands": "native",
-        "script_gates": "instruction",
-        "approval_gates": "instruction",
-        "multimodal_sop": "native",
-        "notes": "Gates rely on prompt-level enforcement.",
-    },
-    "github-copilot": {
-        "agents": "native",
-        "skills": "native",
-        "commands": "native",
-        "script_gates": "instruction",
-        "approval_gates": "instruction",
-        "multimodal_sop": "unsupported",
-        "notes": "Gates rely on prompt-level enforcement.",
-    },
-    "pi": {
-        "agents": "partial",
-        "skills": "native",
-        "commands": "native",
-        "script_gates": "instruction",
-        "approval_gates": "instruction",
-        "multimodal_sop": "unsupported",
-        "notes": "Agents project as skills; gates rely on prompt-level enforcement.",
-    },
-    "cursor": {
-        "agents": "native",
-        "skills": "native",
-        "commands": "native",
-        "script_gates": "instruction",
-        "approval_gates": "instruction",
-        "multimodal_sop": "unsupported",
-        "notes": "Gates rely on prompt-level enforcement.",
-    },
+    name: dict(spec.capabilities) for name, spec in HARNESS_SPECS.items()
 }

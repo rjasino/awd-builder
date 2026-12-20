@@ -22,6 +22,7 @@ from ..core.constants import (
 from ..core.errors import WorkflowError
 from ..core.process import run_agent
 from ..plan.exclusions import component_sop_steps, components, workflow_generator
+from ..plan.model import resolve_generator_model
 from ..sync.enhance import ENHANCE_TIMEOUT
 from ..sync.gates import matching_gates
 from .enhance_prompts import build_canonical_patch_prompt
@@ -122,7 +123,7 @@ def _reconcile_canonical_from_plan(
 ) -> None:
     """Incrementally reconcile canonical files from old_plan -> new_plan without touching unaffected files."""
     generator = workflow_generator(new_plan)
-    model = new_plan.get("model")
+    model = resolve_generator_model(new_plan)
     manifest = load_canonical_manifest(target)
     all_scripts = resolved_scripts(new_plan)
     all_gates = new_plan.get("gates") or []

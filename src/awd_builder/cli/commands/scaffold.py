@@ -1,14 +1,14 @@
 """CLI subcommand: awd-builder scaffold."""
 
-import sys
 from pathlib import Path
 
 from ...core.constants import BLUEPRINT_FILE, GENERATOR_NAMES, PLAN_FILE, PLAN_PRESETS, SCRIPT_RUNTIMES
-from ...core.errors import WorkflowError
 from ...core.fs import write_template
 from ...core.harnesses import resolve_active_agents_harness
+from ...core.report import get_reporter
 from ...plan.exclusions import workflow_generator, workflow_harnesses, workflow_sync_exclusions
 from ...plan.loader import load_plan, resolve_plan_file
+from ...plan.model import resolve_generator_model
 from ...scaffold.blueprint_init import synthesize_workflow_plan
 from ...scaffold.interview import collect_interview_answers, run_interview
 from ...scaffold.scripts import retrofit_script_runtime
@@ -22,17 +22,13 @@ def run_init(args):
     from_bp = getattr(args, "from_blueprint", None)
     has_blueprint = bool(from_bp) or (target / BLUEPRINT_FILE).is_file()
     if has_blueprint:
-        try:
-            dest = synthesize_workflow_plan(
-                target,
-                blueprint_arg=from_bp,
-                dry_run=getattr(args, "dry_run", False),
-                force=args.force,
-                approve=getattr(args, "approve", False),
-            )
-        except WorkflowError as error:
-            print(f"error: {error}", file=sys.stderr)
-            return 2
+        dest = synthesize_workflow_plan(
+            target,
+            blueprint_arg=from_bp,
+            dry_run=getattr(args, "dry_run", False),
+            force=args.force,
+            approve=getattr(args, "approve", False),
+        )
         if getattr(args, "dry_run", False):
             print("\nDry run complete. No files were changed.")
             return 0
@@ -41,11 +37,7 @@ def run_init(args):
         return 0
 
     template = PLAN_PRESETS[args.template]
-    try:
-        dest = write_template(template, target, PLAN_FILE, args.force)
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    dest = write_template(template, target, PLAN_FILE, args.force)
     print(f"Wrote {dest} (template: {args.template})")
     print(f'Edit it, then run: awd-builder scaffold run "{target}"')
     return 0
@@ -54,37 +46,30 @@ def run_init(args):
 def run_interview_cmd(args):
     """Handle `awd-builder scaffold interview`."""
     target = Path(args.path).resolve()
-    try:
-        answers = collect_interview_answers(
-            name=args.name,
-            goal=args.goal,
-            steps=args.steps,
-            rules=args.rules,
-            approvals=args.approvals,
-            generator=args.generator,
-            harnesses=args.harnesses,
-            model=args.model,
-            sop_files=args.sop_files,
-            target=target,
-            default_name=target.name or "my-workflow",
-        )
-        if getattr(args, "blueprint", False):
-            print(
-                "warning: --blueprint is deprecated; scaffold interview now always writes blueprint.yaml.",
-                file=sys.stderr,
-            )
-        dest = run_interview(
-            target,
-            answers=answers,
-            dry_run=args.dry_run,
-            force=args.force,
-            approve=args.approve,
-            interactive_review=bool(args.sop_files and not args.approve),
-            plan_file=BLUEPRINT_FILE,
-        )
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    answers = collect_interview_answers(
+        name=args.name,
+        goal=args.goal,
+        steps=args.steps,
+        rules=args.rules,
+        approvals=args.approvals,
+        generator=args.generator,
+        harnesses=args.harnesses,
+        model=args.model,
+        sop_files=args.sop_files,
+        target=target,
+        default_name=target.name or "my-workflow",
+    )
+    if getattr(args, "blueprint", False):
+        get_reporter().warn("--blueprint is deprecated; scaffold interview now always writes blueprint.yaml.")
+    dest = run_interview(
+        target,
+        answers=answers,
+        dry_run=args.dry_run,
+        force=args.force,
+        approve=args.approve,
+        interactive_review=bool(args.sop_files and not args.approve),
+        plan_file=BLUEPRINT_FILE,
+    )
 
     if args.dry_run:
         print("\nDry run complete. No files were changed.")
@@ -100,18 +85,15 @@ def run_interview_cmd(args):
 def run(args):
     """Handle `awd-builder scaffold run`."""
     target = Path(args.path).resolve()
-    try:
-        plan = load_plan(resolve_plan_file(target, args.plan))
-        generator = workflow_generator(plan)
-        harnesses = workflow_harnesses(plan)
-        model_note = f" (generator model: {plan['model']})" if plan.get("model") else ""
-        print(f"Scaffolding '{plan['name']}' with {generator}{model_note}; targets: {', '.join(harnesses)} in {target}")
-        if args.dry_run:
-            print("(dry run: nothing will be changed)")
-        scaffold(plan, target, args.dry_run)
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    plan = load_plan(resolve_plan_file(target, args.plan))
+    generator = workflow_generator(plan)
+    harnesses = workflow_harnesses(plan)
+    gen_model = resolve_generator_model(plan)
+    model_note = f" (generator model: {gen_model})" if gen_model else ""
+    print(f"Scaffolding '{plan['name']}' with {generator}{model_note}; targets: {', '.join(harnesses)} in {target}")
+    if args.dry_run:
+        print("(dry run: nothing will be changed)")
+    scaffold(plan, target, args.dry_run)
 
     if args.dry_run:
         print("\nDry run complete. No files were changed.")
@@ -126,27 +108,23 @@ def run(args):
 def run_runtime_cmd(args):
     """Handle `awd-builder scaffold runtime`."""
     target = Path(args.path).resolve()
-    try:
-        plan_path = resolve_plan_file(target, args.plan)
-        plan = load_plan(plan_path)
-        summary = retrofit_script_runtime(
-            plan,
-            target,
-            args.runtime,
-            script_name=args.script,
-            dry_run=args.dry_run,
-            plan_path=plan_path,
-        )
-        if not args.dry_run and summary["migrated"]:
-            harnesses = workflow_harnesses(plan)
-            exclusions = workflow_sync_exclusions(plan)
-            sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, plan)}
-            if exclusions:
-                sync_kwargs["exclusions"] = exclusions
-            sync_workflow(target, harnesses, **sync_kwargs)
-    except (WorkflowError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    plan_path = resolve_plan_file(target, args.plan)
+    plan = load_plan(plan_path)
+    summary = retrofit_script_runtime(
+        plan,
+        target,
+        args.runtime,
+        script_name=args.script,
+        dry_run=args.dry_run,
+        plan_path=plan_path,
+    )
+    if not args.dry_run and summary["migrated"]:
+        harnesses = workflow_harnesses(plan)
+        exclusions = workflow_sync_exclusions(plan)
+        sync_kwargs = {"active_agents_harness": resolve_active_agents_harness(target, harnesses, plan)}
+        if exclusions:
+            sync_kwargs["exclusions"] = exclusions
+        sync_workflow(target, harnesses, **sync_kwargs)
 
     if args.dry_run:
         print("\nDry run complete. No files were changed.")

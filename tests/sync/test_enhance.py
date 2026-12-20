@@ -100,8 +100,9 @@ class EnhanceTests(unittest.TestCase):
     @patch("awd_builder.sync.enhance.run_agent")
     def test_generator_failure_does_not_sync(self, run_agent, sync_workflow):
         run_agent.return_value = (1, "", "generation failed")
-        with redirect_stderr(StringIO()), redirect_stdout(StringIO()):
-            self.assertEqual(enhance_run(self.make_args()), 2)
+        with redirect_stdout(StringIO()):
+            with self.assertRaises(WorkflowError):
+                enhance_run(self.make_args())
         sync_workflow.assert_not_called()
 
     @patch("awd_builder.sync.enhance.sync_workflow")
@@ -163,8 +164,8 @@ class EnhanceTests(unittest.TestCase):
         self.assertEqual(gate_rel, ".awd-builder/canonical/gates/pre-check.yaml")
 
     def test_rejects_missing_instructions_file(self):
-        with redirect_stderr(StringIO()):
-            self.assertEqual(enhance_run(self.make_args(instructions="missing.md")), 2)
+        with self.assertRaises(WorkflowError):
+            enhance_run(self.make_args(instructions="missing.md"))
 
 
 if __name__ == "__main__":

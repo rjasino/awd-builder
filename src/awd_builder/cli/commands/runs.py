@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 from ...core.constants import TRACE_FILE
-from ...core.errors import WorkflowError
 from ...core.trace import (
     RUN_STATUSES,
     append_trace_event,
@@ -20,19 +18,15 @@ from ...core.trace import (
 def run_log(args: argparse.Namespace) -> int:
     """Handle `awd-builder runs log`."""
     target = Path(args.path).resolve()
-    try:
-        dest = append_trace_event(
-            target,
-            route=args.route,
-            status=args.status,
-            harness=args.harness,
-            model=args.model,
-            scripts_called=args.script or [],
-            notes=args.notes,
-        )
-    except (WorkflowError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    dest = append_trace_event(
+        target,
+        route=args.route,
+        status=args.status,
+        harness=args.harness,
+        model=args.model,
+        scripts_called=args.script or [],
+        notes=args.notes,
+    )
     print(f"Logged {args.status} event for {args.route} -> {dest}")
     return 0
 
@@ -40,11 +34,7 @@ def run_log(args: argparse.Namespace) -> int:
 def run_summary(args: argparse.Namespace) -> int:
     """Handle `awd-builder runs summary`."""
     target = Path(args.path).resolve()
-    try:
-        events = load_trace_events(target)
-    except (WorkflowError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    events = load_trace_events(target)
     summary = summarize_trace_events(events)
     if args.json:
         print(json.dumps(summary, indent=2))

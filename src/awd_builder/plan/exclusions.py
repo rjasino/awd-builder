@@ -11,6 +11,7 @@ from ..core.constants import (
     WORKFLOW_HARNESS_NAMES,
 )
 from ..core.errors import WorkflowError
+from ..core.harnesses import normalize_harness_name
 
 
 def workflow_route_exclusions(plan, section):
@@ -123,27 +124,29 @@ def components(plan):
 
 
 def workflow_harnesses(plan):
-    """Return output harnesses, with legacy `tool` plans mapped to one harness."""
+    """Return output harnesses, resolving aliases and mapping legacy `tool` plans."""
     harnesses = plan.get("harnesses")
     if harnesses is None:
-        tool = plan.get("tool")
+        tool = normalize_harness_name(plan.get("tool"))
         return [tool] if tool in WORKFLOW_HARNESS_NAMES else []
     if not isinstance(harnesses, list):
         raise WorkflowError("'harnesses' must be a list")
-    invalid = [name for name in harnesses if name not in WORKFLOW_HARNESS_NAMES]
+    normalized = [normalize_harness_name(name) for name in harnesses]
+    invalid = [name for name in normalized if name not in WORKFLOW_HARNESS_NAMES]
     if invalid:
         raise WorkflowError(
             f"unsupported harness(es): {', '.join(map(str, invalid))}; "
             f"choose from: {', '.join(WORKFLOW_HARNESS_NAMES)}"
         )
-    if len(set(harnesses)) != len(harnesses):
+    if len(set(normalized)) != len(normalized):
         raise WorkflowError("'harnesses' must not contain duplicates")
-    return harnesses
+    return normalized
 
 
 def workflow_generator(plan):
     """Return the CLI used to author canonical components."""
-    return plan.get("generator") or plan.get("tool") or "claude-code"
+    raw = plan.get("generator") or plan.get("tool") or "claude-code"
+    return normalize_harness_name(raw)
 
 
 def workflow_sop(plan):

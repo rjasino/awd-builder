@@ -63,34 +63,34 @@ Do these in order; run `python -m unittest discover -s tests` and `ruff check` a
 - [x] **A3.** Update `src/awd_builder/resources/skills/eval-creator/SKILL.md` (lines 15, 20) to `.awd-builder/canonical/{agents,skills,commands}`; verified `src/awd_builder/resources/templates/workflow-plan.template.yaml:39` is already correct (output path).
 - [x] **A4.** Add a test in `tests/test_package_data.py` that fails if bundled resources reference legacy `.agents/agents|commands` as canonical sources.
 
-### Phase B: wording and dead code (P2/P3)
-- [ ] **B1.** Update `__init__.py` docstring to the full harness list (ideally built from `core/constants.py`).
-- [ ] **B2.** Remove `EXTERNAL_SKILLS`, `AGENT_FORMAT_HINTS` dict (use a string constant), and unused `tool`/`tool_name` parameters in `scaffold/prompts.py`; update callers and `scaffold/__init__.py` exports.
-- [ ] **B3.** Replace `is_eval_route_excluded` with `is_route_excluded`; remove from `lib.py`.
-- [ ] **B4.** Remove `run_codex_eval`; call `run_agent(..., write=False, model=None)` from `evals/runner.py`; confirm the resulting Codex command matches (add a test).
-- [ ] **B5.** Make `run_agent` raise on unknown tool names instead of falling through to OpenCode.
-- [ ] **B6.** Add helper `component_routes(kind, path)` and use it in `evals/components.py` and `sync/`.
-- [ ] **B7.** Decide whether to keep top-level shims (`lib.py`, `app.py`, `overrides.py`, `switch.py`, `enhance.py`); if removing, migrate imports and tests, and expose `markdown_parts`, `component_name`, `load_manifest` publicly instead of the underscore aliases.
+### Phase B: wording and dead code (P2/P3), implemented in 69890f2
+- [x] **B1.** Update `__init__.py` docstring to the full harness list (ideally built from `core/constants.py`).
+- [x] **B2.** Remove `EXTERNAL_SKILLS`, `AGENT_FORMAT_HINTS` dict (use a string constant), and unused `tool`/`tool_name` parameters in `scaffold/prompts.py`; update callers and `scaffold/__init__.py` exports.
+- [x] **B3.** Replace `is_eval_route_excluded` with `is_route_excluded`; remove from `lib.py`.
+- [x] **B4.** Remove `run_codex_eval`; call `run_agent(..., write=False, model=None)` from `evals/runner.py`; confirm the resulting Codex command matches (add a test).
+- [x] **B5.** Make `run_agent` raise on unknown tool names instead of falling through to OpenCode.
+- [x] **B6.** Add helper `component_routes(kind, path)` and use it in `evals/components.py` and `sync/`.
+- [x] **B7.** Decide whether to keep top-level shims (`lib.py`, `app.py`, `overrides.py`, `switch.py`, `enhance.py`); if removing, migrate imports and tests, and expose `markdown_parts`, `component_name`, `load_manifest` publicly instead of the underscore aliases.
 
-### Phase C: safety and robustness (P2)
-- [ ] **C1.** `scaffold`: snapshot the tree before/after each generator call (or generate in a temp workspace and copy back the target file); fail or warn if files outside the expected path changed.
-- [ ] **C2.** Gate automatic `uv` installation behind a flag or confirmation (`scaffold/app.py`); keep `--dry-run` text.
-- [ ] **C3.** `supported_integrations`: prefer machine-readable output if `specify` offers it; raise a clear error when zero rows parse.
+### Phase C: safety and robustness (P2), implemented in 1d4c014 (C4 optional, still open)
+- [x] **C1.** `scaffold`: snapshot the tree before/after each generator call (or generate in a temp workspace and copy back the target file); fail or warn if files outside the expected path changed.
+- [x] **C2.** Gate automatic `uv` installation behind a flag or confirmation (`scaffold/app.py`); keep `--dry-run` text.
+- [x] **C3.** `supported_integrations`: raises a clear error when zero rows parse (done). Machine-readable output was not adopted; the box-drawing regex parser remains.
 - [ ] **C4.** (Optional) Generate independent components concurrently in `scaffold/workflow.py` with a worker limit and ordered output.
 
 ### Phase D: structural refactors (P2, larger)
-- [ ] **D1.** Introduce a `Component` dataclass and one shared `load_canonical_components(target)` used by `sync`, `evals`, `overrides`, `enhance`.
-- [ ] **D2.** Harness adapter interface; derive `AGENTS_DIR_HARNESSES`, `HARNESS_HINTS`, aliases and Spec Kit mapping from adapter metadata; migrate one harness at a time.
-- [ ] **D3.** Plan normalization: single loader returning a normalized `Plan` (kind, harnesses, exclusions, generator); stop selecting plan type by file name; isolate legacy `tool`/`integration` handling.
-- [ ] **D4.** Rename plan `model` to `generator_model` with backward compatibility (note `evals/report.py` and `evals/workflows.py` already emit `generator_model`).
-- [ ] **D5.** Single error-handling dispatcher in `cli/main.py` replacing repeated `except WorkflowError` blocks.
-- [ ] **D6.** Small reporter (`info`/`warn`/`step`) to replace `print` and the `redirect_stdout` hack in `evals/runner.py`.
-- [ ] **D7.** Break up the largest scaffold modules (`interview.py`, `scripts.py`, `enhance.py`) only if they keep growing.
+- [x] **D1.** Introduce a `Component` dataclass and one shared `load_canonical_components(target)` used by `sync`, `evals`, `overrides`, `enhance`.
+- [x] **D2.** Harness adapter interface; derive `AGENTS_DIR_HARNESSES`, `HARNESS_HINTS`, aliases and Spec Kit mapping from adapter metadata; migrate one harness at a time.
+- [x] **D3.** Plan normalization: single loader returning a normalized `Plan` (kind, harnesses, exclusions, generator); stop selecting plan type by file name; isolate legacy `tool`/`integration` handling.
+- [x] **D4.** Rename plan `model` to `generator_model` with backward compatibility (note `evals/report.py` and `evals/workflows.py` already emit `generator_model`).
+- [x] **D5.** Single error-handling dispatcher in `cli/main.py` replacing repeated `except WorkflowError` blocks.
+- [x] **D6.** Small reporter (`info`/`warn`/`step`) to replace `print` and the `redirect_stdout` hack in `evals/runner.py`.
+- [ ] **D7.** *(Deferred — out of scope for Phase D)* Break up the largest scaffold modules (`interview.py`, `scripts.py`, `enhance.py`) only if they keep growing.
 
 ### Phase E: tests and tooling (P3)
 - [ ] **E1.** Add missing tests: `validate_plan` folders (absolute, `..`) and duplicate names across kinds; `ensure_gitignore_rules` CRLF/no-slash variants; integration-table parser; `scripts/install.py`.
 - [ ] **E2.** Add pytest/mypy (or pyright) settings to `pyproject.toml`; extend ruff `select` (e.g. `E,F,I,B,UP`).
-- [ ] **E3.** Update [architecture.md](architecture.md) after Phases B and D so its "Where to change things" section matches the new layout.
+- [x] **E3.** Update [architecture.md](architecture.md) after Phases B and D so its "Where to change things" section matches the new layout.
 
 ---
 

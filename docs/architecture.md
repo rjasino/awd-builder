@@ -332,9 +332,9 @@ Antigravity, OpenCode, Codex, GitHub Copilot and Pi all read the shared `.agents
 
 `ensure_canonical_layout` runs at the start of every sync-like operation. If `.awd-builder/canonical` does not exist but any legacy `.agents/{agents,commands,skills}` does, it copies those into the new location (skipping `sync.exclude` matches and `awd-agent-*`/`awd-command-*` generated fallbacks) and adopts the legacy files into the manifest. It is a no-op once the canonical root exists.
 
-### 6.7 `sync.run` and plan type
+### 6.7 `sync` / `switch` and plan type
 
-`sync.run` selects the plan loader by **file name**: if the plan basename is `app-workflow-plan.yaml` it uses `app.load_app_plan`/`app_harnesses`, otherwise `load_plan`. Before syncing, `ensure_plan_folders` creates any missing `folders` declared in `workflow-plan.yaml` (or previews them on `--dry-run`). `switch.run` repeats the same plan-loader branch.
+`plan/loader.py` (`load_normalized_plan`) and `plan/model.py` (`detect_plan_kind`, `normalize_plan`) infer plan kind (`app` vs `workflow`) from plan content (falling back to the file name only for empty/ambiguous files), normalize aliases and legacy `tool`/`integration`/`model` fields, and accept `generator_model` alongside `model`. Before syncing, `ensure_plan_folders` creates any missing `folders` declared in the plan (or previews them on `--dry-run`).
 
 ---
 
@@ -407,11 +407,13 @@ External CLIs (`claude`, `codex`, `agy`, `opencode`, `npx`, `uv`, `specify`) are
 
 | I want to... | Edit |
 | --- | --- |
-| Add a new output harness | `lib.py` (`WORKFLOW_HARNESS_NAMES`, optionally `HARNESS_NAMES`, `AGENTS_DIR_HARNESSES`), `sync.py` (`_agent_output`, `_command_output`, `_skill_outputs`, `build_outputs`, `SPEC_KIT_INTEGRATIONS` if Spec Kit supports it), `overrides.py` (`HARNESS_HINTS`), plan templates, tests |
-| Add a new generator CLI | `lib.py` (`TOOLS`, `run_agent` branch), `validate_plan` model rules if needed |
-| Make a new harness evaluable | `lib.py` (`EVAL_HARNESS_NAMES`, runner in `run_agent`) |
-| Add a plan field | `lib.py` (`validate_plan` and an accessor), the templates, and README |
-| Change what the generator is asked to write | `scaffold.build_prompt`, `scaffold.MEMORY_AGENT_POLICY` |
-| Change routing eval prompts/format | `evals.ROUTING_PROMPT`, `EVAL_CREATION_PROMPT`, `skills/eval-creator/SKILL.md` |
-| Change memory behavior | `skills/workflow-memory/SKILL.md`, `commands/memory.md` (pure Markdown, no Python) |
-| Bump the version | `__init__.py` only; then `python scripts/install.py` |
+| Add a new output harness | `core/harnesses.py` (`HARNESS_SPECS` — `HARNESS_NAMES`, `WORKFLOW_HARNESS_NAMES`, `HARNESS_ALIASES`, `AGENTS_DIR_HARNESSES`, `HARNESS_CAPABILITIES`, `SPEC_KIT_INTEGRATIONS`, and `HARNESS_HINTS` are derived from it), `sync/outputs.py` (`_AGENT_WRITERS`, `_COMMAND_WRITERS`), plan templates, and golden/parity tests (`tests/sync/test_golden_outputs.py`, `tests/core/test_harnesses.py`) |
+| Add a new generator CLI | `core/constants.py` (`TOOLS`), `core/process.py` (`run_agent`), `plan/validation.py` model rules if needed |
+| Make a new harness evaluable | `core/constants.py` (`EVAL_HARNESS_NAMES`), `core/process.py` (`run_agent`) |
+| Change how canonical components are loaded | `sync/components.py` (`Component`, `load_canonical_components`), consumed by `sync/outputs.py`, `sync/overrides.py`, and `evals/components.py` |
+| Add or normalize a plan field | `plan/model.py` (`Plan`, `normalize_plan`, `resolve_generator_model`), `plan/validation.py`, `plan/loader.py`, the templates, and README |
+| Change CLI error handling or progress output | `cli/main.py` (central `WorkflowError`/`OSError` handler), `core/report.py` (`Reporter`, `get_reporter`, `use_reporter`) |
+| Change what the generator is asked to write | `scaffold/prompts.py` (`build_prompt`, `MEMORY_AGENT_POLICY`), `scaffold/workflow.py` |
+| Change routing eval prompts/format | `evals/cases.py` (`ROUTING_PROMPT`), `evals/workflows.py` (`EVAL_CREATION_PROMPT`), `resources/skills/eval-creator/SKILL.md` |
+| Change memory behavior | `resources/skills/workflow-memory/SKILL.md`, `resources/commands/memory.md` (pure Markdown, no Python) |
+| Bump the version | `src/awd_builder/__init__.py` only; then `python scripts/install.py` |

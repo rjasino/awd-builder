@@ -1,10 +1,8 @@
 """CLI subcommand: awd-builder overrides."""
 
-import sys
 from pathlib import Path
 
 from ...core.constants import WORKFLOW_HARNESS_NAMES
-from ...core.errors import WorkflowError
 from ...core.harnesses import normalize_harness_name
 from ...sync.overrides import init_agent_override
 
@@ -13,11 +11,7 @@ def init(args):
     """Handle `awd-builder overrides`."""
     target = Path(args.path).resolve()
     harness = normalize_harness_name(args.harness)
-    try:
-        destination = init_agent_override(target, harness, args.agent)
-    except (WorkflowError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    destination = init_agent_override(target, harness, args.agent)
 
     print(f"created {destination}")
     return 0

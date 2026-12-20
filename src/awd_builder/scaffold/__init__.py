@@ -1,13 +1,12 @@
 """Workflow and application scaffolding."""
 
-import sys
 from pathlib import Path
 
 from ..core.constants import PLAN_FILE, PLAN_TEMPLATE
-from ..core.errors import WorkflowError
 from ..core.fs import write_template
 from ..plan.exclusions import workflow_generator, workflow_harnesses
 from ..plan.loader import load_plan
+from ..plan.model import resolve_generator_model
 from .memory import copy_missing_files, ensure_gitignore, install_memory_files
 from .prompts import CANONICAL_AGENT_FORMAT_HINT, MEMORY_AGENT_POLICY, build_prompt, item_path, print_step
 from .workflow import AGENT_TIMEOUT, scaffold
@@ -15,11 +14,7 @@ from .workflow import AGENT_TIMEOUT, scaffold
 
 def run_init(args):
     target = Path(args.path).resolve()
-    try:
-        dest = write_template(PLAN_TEMPLATE, target, PLAN_FILE, args.force)
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    dest = write_template(PLAN_TEMPLATE, target, PLAN_FILE, args.force)
     print(f"Wrote {dest}")
     print(f'Edit it, then run: awd-builder scaffold run "{target}"')
     return 0
@@ -27,18 +22,15 @@ def run_init(args):
 
 def run(args):
     target = Path(args.path).resolve()
-    try:
-        plan = load_plan(target / args.plan)
-        generator = workflow_generator(plan)
-        harnesses = workflow_harnesses(plan)
-        model_note = f" (generator model: {plan['model']})" if plan.get("model") else ""
-        print(f"Scaffolding '{plan['name']}' with {generator}{model_note}; targets: {', '.join(harnesses)} in {target}")
-        if args.dry_run:
-            print("(dry run: nothing will be changed)")
-        scaffold(plan, target, args.dry_run)
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    plan = load_plan(target / args.plan)
+    generator = workflow_generator(plan)
+    harnesses = workflow_harnesses(plan)
+    gen_model = resolve_generator_model(plan)
+    model_note = f" (generator model: {gen_model})" if gen_model else ""
+    print(f"Scaffolding '{plan['name']}' with {generator}{model_note}; targets: {', '.join(harnesses)} in {target}")
+    if args.dry_run:
+        print("(dry run: nothing will be changed)")
+    scaffold(plan, target, args.dry_run)
 
     if args.dry_run:
         print("\nDry run complete. No files were changed.")

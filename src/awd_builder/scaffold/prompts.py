@@ -160,9 +160,12 @@ def build_prompt(kind, item, agent_model=None, *, scripts=None, gates=None):
     ), rel_path
 
 
+from ..core.report import get_reporter
+
+
 def print_step(title):
-    """Print a formatted step header to stdout."""
-    print(f"\n== {title}")
+    """Print a formatted step header via the active reporter."""
+    get_reporter().step(title)
 
 
 def build_sop_blueprint_prompt(answers):

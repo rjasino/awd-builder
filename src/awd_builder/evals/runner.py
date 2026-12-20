@@ -1,8 +1,7 @@
 """Runtime execution of routing eval cases."""
 
 import tempfile
-from contextlib import contextmanager, redirect_stdout
-from io import StringIO
+from contextlib import contextmanager
 from pathlib import Path
 
 from ..core.constants import (
@@ -15,6 +14,7 @@ from ..core.constants import (
 from ..core.errors import WorkflowError
 from ..core.harnesses import resolve_active_agents_harness
 from ..core.process import run_agent
+from ..core.report import Reporter, use_reporter
 from ..plan.exclusions import (
     is_route_excluded,
     workflow_eval_exclusions,
@@ -137,7 +137,7 @@ def eval_runtime_workspace(target, plan, harness):
     with tempfile.TemporaryDirectory(prefix="awd-builder-evals-run-") as temp:
         workspace = Path(temp)
         populate_eval_workspace(target, workspace, plan)
-        with redirect_stdout(StringIO()):
+        with use_reporter(Reporter(quiet=True)):
             sync_workflow(
                 workspace,
                 [harness],

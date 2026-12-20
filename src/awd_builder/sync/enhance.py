@@ -23,6 +23,7 @@ from ..plan.exclusions import (
     workflow_sync_exclusions,
 )
 from ..plan.loader import load_plan
+from ..plan.model import resolve_generator_model
 from .engine import ensure_canonical_layout, sync_workflow
 
 ENHANCE_TIMEOUT = 900
@@ -111,7 +112,7 @@ def enhance_component(target, *, file_arg, instructions_arg, workflow_plan_arg, 
         raise WorkflowError(f"enhancement plan is empty: {instructions_path}")
 
     prompt = build_enhance_prompt(canonical_relative, instructions_arg, instructions)
-    model = workflow_plan.get("model")
+    model = resolve_generator_model(workflow_plan)
     if dry_run:
         print(f"Would enhance {canonical_relative} with {generator}")
         print(f"  model: {model or '(generator default)'}")
@@ -163,7 +164,7 @@ def enhance_canonical_files(
     ensure_canonical_layout(target, dry_run=dry_run, exclusions=exclusions)
 
     resolved = [canonical_target(target, file_arg, dry_run=dry_run) for file_arg in file_args]
-    model = workflow_plan.get("model")
+    model = resolve_generator_model(workflow_plan)
     manifest = None
     if protect_existing:
         from ..scaffold.manifest import check_canonical_status, load_canonical_manifest

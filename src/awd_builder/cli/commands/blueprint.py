@@ -1,9 +1,7 @@
 """CLI subcommand: awd-builder blueprint."""
 
-import sys
 from pathlib import Path
 
-from ...core.errors import WorkflowError
 from ...plan.loader import resolve_blueprint_file
 from ...scaffold.blueprint_sync import sync_blueprint
 
@@ -11,18 +9,14 @@ from ...scaffold.blueprint_sync import sync_blueprint
 def run_sync(args):
     """Handle `awd-builder blueprint sync`."""
     target = Path(args.path).resolve()
-    try:
-        plan_path = resolve_blueprint_file(target, args.plan)
-        updated = sync_blueprint(
-            target,
-            plan_path=plan_path,
-            extra_sop_files=args.sop_files,
-            dry_run=args.dry_run,
-            approve=args.approve,
-        )
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    plan_path = resolve_blueprint_file(target, args.plan)
+    updated = sync_blueprint(
+        target,
+        plan_path=plan_path,
+        extra_sop_files=args.sop_files,
+        dry_run=args.dry_run,
+        approve=args.approve,
+    )
 
     if args.dry_run:
         print("\nDry run complete. No files were changed.")

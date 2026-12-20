@@ -14,6 +14,7 @@ from ..core.constants import (
 from ..core.errors import WorkflowError
 from ..core.process import run_agent
 from ..plan.exclusions import workflow_generator
+from ..plan.model import resolve_generator_model
 from .components import DEFAULT_RESULTS_FILE, format_component_catalog, populate_eval_workspace
 from .report import failure_detail, indented_block
 
@@ -80,7 +81,7 @@ def analyze_in_isolation(
     """Run failure analysis in an isolated temporary workspace."""
     generator = generator or workflow_generator(plan)
     if model is _UNSET:
-        model = plan.get("model")
+        model = resolve_generator_model(plan)
     try:
         with tempfile.TemporaryDirectory(prefix="awd-builder-evals-diagnose-") as temp:
             workspace = Path(temp)

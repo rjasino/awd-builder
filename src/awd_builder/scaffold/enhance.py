@@ -26,6 +26,7 @@ from ..plan.exclusions import (
     workflow_sync_exclusions,
 )
 from ..plan.loader import load_blueprint, load_plan, resolve_blueprint_file, resolve_plan_file
+from ..plan.model import resolve_generator_model
 from ..plan.validation import validate_blueprint, validate_plan
 from ..sync.engine import ensure_canonical_layout, sync_workflow
 from ..sync.enhance import enhance_canonical_files, enhance_component
@@ -141,7 +142,7 @@ def classify_enhancement_scope(
         target,
         write=False,
         timeout=INTERVIEW_TIMEOUT_SECONDS,
-        model=plan.get("model"),
+        model=resolve_generator_model(plan),
     )
     if code != 0:
         detail = (stderr or stdout).strip()[-800:]
@@ -278,7 +279,7 @@ def enhance_workflow(
     else:
         old_plan = load_plan(plan_path)
         generator = workflow_generator(old_plan)
-        model = old_plan.get("model")
+        model = resolve_generator_model(old_plan)
     ensure_canonical_layout(root, dry_run=dry_run, exclusions=workflow_sync_exclusions(old_plan))
 
     target_files: list[str] = []

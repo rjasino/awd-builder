@@ -21,8 +21,9 @@ from ..plan.exclusions import (
     workflow_generator,
     workflow_harnesses,
 )
+from ..sync.components import load_canonical_components as load_typed_components
 from ..sync.manifest import SYNC_MANIFEST, load_manifest
-from ..sync.markdown import component_name, component_routes, markdown_parts
+from ..sync.markdown import component_name, markdown_parts
 
 # Sync writes agent/command skill fallbacks to the shared Agent Skills directory.
 FALLBACK_SKILLS_DIR = LEGACY_CANONICAL_SKILLS
@@ -77,70 +78,26 @@ def generated_fallback_skill_names(target):
 def load_canonical_components(target, plan=None, *, include_routes=()):
     """Load canonical components, excluding sync fallbacks and configured eval exclusions."""
     target = Path(target)
-    inventory = []
-    agent_items = []
-    command_items = []
     exclusions = workflow_eval_exclusions(plan) if plan is not None else ()
-    include_set = set(include_routes)
-
-    for source in sorted((target / CANONICAL_AGENTS).glob("*.md")):
-        if any(
-            is_route_excluded(route, exclusions, include_routes=include_set)
-            for route in component_routes("agent", source)
-        ):
-            continue
-        metadata, _ = canonical_parts(source)
-        name = component_name(metadata, source)
-        agent_items.append({
-            "kind": "agent",
-            "name": name,
-            "description": canonical_description(metadata, source),
-            "path": source,
-        })
-
-    for source in sorted((target / CANONICAL_COMMANDS).glob("*.md")):
-        if any(
-            is_route_excluded(route, exclusions, include_routes=include_set)
-            for route in component_routes("command", source)
-        ):
-            continue
-        metadata, _ = canonical_parts(source)
-        name = component_name(metadata, source)
-        command_items.append({
-            "kind": "command",
-            "name": name,
-            "description": canonical_description(metadata, source, required=False),
-            "path": source,
-        })
-
     fallback_skill_names = generated_fallback_skill_names(target)
-    inventory.extend(agent_items)
-    skills_dir = target / CANONICAL_SKILLS
-    for source in sorted(skills_dir.rglob("SKILL.md")) if skills_dir.is_dir() else ():
-        if source.parent.name in fallback_skill_names:
-            continue
-        name = source.parent.name
-        if is_route_excluded(f"skill/{name}", exclusions, include_routes=include_set):
-            continue
-        metadata, _ = canonical_parts(source)
-        if not NAME_PATTERN.fullmatch(name):
-            raise WorkflowError(f"invalid canonical skill ID '{name}' in {source}")
-        inventory.append({
-            "kind": "skill",
-            "name": name,
-            "description": canonical_description(metadata, source),
-            "path": source,
-        })
-
-    inventory.extend(command_items)
-
-    seen = set()
-    for item in inventory:
-        route = f"{item['kind']}/{item['name']}"
-        if route in seen:
-            raise WorkflowError(f"duplicate canonical route '{route}'")
-        seen.add(route)
-    return inventory
+    loaded = load_typed_components(
+        target,
+        exclusions=exclusions,
+        include_routes=include_routes,
+        skip_skill_names=fallback_skill_names,
+        validate_skill_names=True,
+    )
+    return [
+        {
+            "kind": item.kind,
+            "name": item.name,
+            "description": canonical_description(
+                item.frontmatter, item.source, required=(item.kind != "command")
+            ),
+            "path": item.source,
+        }
+        for item in loaded
+    ]
 
 
 def format_eval_exclusions(plan):

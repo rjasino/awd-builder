@@ -775,13 +775,12 @@ class EvalResultTests(unittest.TestCase):
                 "awd_builder.evals.workflows.validate_eval_harness_installed",
                 side_effect=WorkflowError("the opencode eval harness requires the 'opencode' CLI installed and available on PATH"),
             ) as validate_harness, patch("awd_builder.evals.runner.run_agent") as run_agent, \
-                    redirect_stdout(StringIO()), redirect_stderr(output):
-                result = run(self.make_args(target))
+                    redirect_stdout(StringIO()):
+                with self.assertRaisesRegex(WorkflowError, "installed and available on PATH"):
+                    run(self.make_args(target))
 
-            self.assertEqual(result, 2)
             validate_harness.assert_called_once_with("opencode")
             run_agent.assert_not_called()
-            self.assertIn("installed and available on PATH", output.getvalue())
             self.assertFalse((target / DEFAULT_RESULTS_FILE).exists())
     def test_results_output_cannot_overwrite_eval_cases(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -789,10 +788,9 @@ class EvalResultTests(unittest.TestCase):
             self.make_project(target)
             evals_path = target / "evals/routing.yaml"
             original = evals_path.read_text(encoding="utf-8")
-            with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-                result = run(self.make_args(target, output="evals/routing.yaml"))
+            with self.assertRaises(WorkflowError):
+                run(self.make_args(target, output="evals/routing.yaml"))
 
-            self.assertEqual(result, 2)
             self.assertEqual(evals_path.read_text(encoding="utf-8"), original)
 
     def test_summary_output_cannot_overwrite_eval_cases_or_results_json(self):
@@ -807,9 +805,8 @@ class EvalResultTests(unittest.TestCase):
                 (DEFAULT_RESULTS_FILE, DEFAULT_RESULTS_FILE),
             ):
                 with self.subTest(summary=summary):
-                    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-                        result = run(self.make_args(target, summary=summary, output=output))
-                    self.assertEqual(result, 2)
+                    with self.assertRaises(WorkflowError):
+                        run(self.make_args(target, summary=summary, output=output))
                     self.assertEqual(evals_path.read_text(encoding="utf-8"), original)
 
     def test_init_generates_and_validates_routing_cases(self):
@@ -887,11 +884,10 @@ class EvalResultTests(unittest.TestCase):
                 path=str(target), plan="workflow-plan.yaml", force=False,
                 timeout=30, dry_run=False,
             )
-            with patch("awd_builder.evals.workflows.run_agent") as run_agent, \
-                    redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-                result = init(args)
+            with patch("awd_builder.evals.workflows.run_agent") as run_agent:
+                with self.assertRaises(WorkflowError):
+                    init(args)
 
-            self.assertEqual(result, 2)
             run_agent.assert_not_called()
             self.assertEqual((target / "evals/routing.yaml").read_text(encoding="utf-8"), existing)
 

@@ -1,34 +1,28 @@
 """CLI subcommand: awd-builder enhance."""
 
-import sys
 from pathlib import Path
 
 from ...core.constants import PLAN_FILE
-from ...core.errors import WorkflowError
 from ...scaffold.enhance import VALID_SCOPES, enhance_workflow
 
 
 def run(args):
     """Handle `awd-builder enhance`."""
     target = Path(args.path).resolve()
-    try:
-        enhance_workflow(
-            target,
-            file_arg=getattr(args, "file", None),
-            instructions_arg=getattr(args, "instructions", None),
-            request_arg=getattr(args, "request", None),
-            scope_arg=getattr(args, "scope", "auto"),
-            blueprint_arg=getattr(args, "blueprint", None),
-            sop_files=getattr(args, "sop_files", None),
-            workflow_plan_arg=getattr(args, "workflow_plan", PLAN_FILE),
-            approve=getattr(args, "approve", False),
-            force=getattr(args, "force", False),
-            prune=getattr(args, "prune", False),
-            dry_run=getattr(args, "dry_run", False),
-        )
-    except (WorkflowError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    enhance_workflow(
+        target,
+        file_arg=getattr(args, "file", None),
+        instructions_arg=getattr(args, "instructions", None),
+        request_arg=getattr(args, "request", None),
+        scope_arg=getattr(args, "scope", "auto"),
+        blueprint_arg=getattr(args, "blueprint", None),
+        sop_files=getattr(args, "sop_files", None),
+        workflow_plan_arg=getattr(args, "workflow_plan", PLAN_FILE),
+        approve=getattr(args, "approve", False),
+        force=getattr(args, "force", False),
+        prune=getattr(args, "prune", False),
+        dry_run=getattr(args, "dry_run", False),
+    )
     return 0
 
 
