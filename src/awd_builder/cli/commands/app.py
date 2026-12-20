@@ -31,7 +31,7 @@ def run(args):
         print(f"Scaffolding application '{plan['name']}' with Spec Kit ({', '.join(integrations)}) in {target}")
         if args.dry_run:
             print("(dry run: nothing will be changed)")
-        scaffold_app(plan, target, args.dry_run)
+        scaffold_app(plan, target, args.dry_run, install_uv=args.install_uv)
     except WorkflowError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -56,4 +56,9 @@ def register(subparsers):
     run_parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
     run_parser.add_argument("--plan", default=APP_PLAN_FILE, help=f"plan file, relative to the project folder (default: {APP_PLAN_FILE})")
     run_parser.add_argument("--dry-run", action="store_true", help="print what would happen and change nothing")
+    run_parser.add_argument(
+        "--install-uv",
+        action="store_true",
+        help="install uv with the official installer if missing",
+    )
     run_parser.set_defaults(func=run)

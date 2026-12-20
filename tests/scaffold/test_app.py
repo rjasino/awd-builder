@@ -11,7 +11,14 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from awd_builder.core.errors import WorkflowError  # noqa: E402
-from awd_builder.scaffold.app import app_integration_keys, ensure_tools, setup_speckit, validate_app_plan  # noqa: E402
+from awd_builder.scaffold.app import (  # noqa: E402
+    UV_INSTALL_COMMAND,
+    app_integration_keys,
+    ensure_tools,
+    setup_speckit,
+    supported_integrations,
+    validate_app_plan,
+)
 
 
 class AppScaffoldIdempotencyTests(unittest.TestCase):
@@ -55,6 +62,56 @@ class AppScaffoldIdempotencyTests(unittest.TestCase):
 
         self.assertIn("uv tool install --upgrade specify-cli (latest)", output.getvalue())
         run.assert_not_called()
+
+    def test_ensure_tools_requires_install_uv_flag_when_uv_missing(self):
+        with patch("awd_builder.scaffold.app.shutil.which", return_value=None), \
+                patch("awd_builder.scaffold.app.run_checked") as run, redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(WorkflowError, "--install-uv"):
+                ensure_tools(dry_run=False)
+
+        run.assert_not_called()
+
+    def test_ensure_tools_installs_uv_when_flag_enabled(self):
+        calls = []
+
+        def run(args, _cwd):
+            calls.append(args)
+            return SimpleNamespace(stdout="uv-bin" if args[1:3] == ["tool", "dir"] else "")
+
+        with patch("awd_builder.scaffold.app.shutil.which", return_value=None), \
+                patch("awd_builder.scaffold.app.find_executable", side_effect=lambda name: f"{name}.exe"), \
+                patch("awd_builder.scaffold.app.run_checked", side_effect=run), \
+                patch("awd_builder.scaffold.app.add_to_path"), redirect_stdout(StringIO()):
+            ensure_tools(dry_run=False, install_uv=True)
+
+        self.assertEqual(calls[0], UV_INSTALL_COMMAND)
+        self.assertEqual(calls[1], ["uv.exe", "tool", "install", "--upgrade", "specify-cli"])
+
+    def test_ensure_tools_dry_run_reports_uv_install_when_missing(self):
+        with patch("awd_builder.scaffold.app.shutil.which", return_value=None), \
+                patch("awd_builder.scaffold.app.run_checked") as run, redirect_stdout(StringIO()) as output:
+            ensure_tools(dry_run=True)
+
+        self.assertIn("would install uv with the official installer", output.getvalue())
+        run.assert_not_called()
+
+    def test_supported_integrations_parses_unicode_and_ascii_tables_and_filters_none(self):
+        table = "\n".join([
+            "┌────────┬────────┐",
+            "│ claude │ Claude │",
+            "| codex  | Codex  |",
+            "│ none   | None   |",
+            "└────────┴────────┘",
+        ])
+        with patch("awd_builder.scaffold.app.find_executable", return_value="specify"), \
+                patch("awd_builder.scaffold.app.run_checked", return_value=SimpleNamespace(stdout=table)):
+            self.assertEqual(supported_integrations(), ["claude", "codex"])
+
+    def test_supported_integrations_raises_when_zero_rows_parse(self):
+        with patch("awd_builder.scaffold.app.find_executable", return_value="specify"), \
+                patch("awd_builder.scaffold.app.run_checked", return_value=SimpleNamespace(stdout="no rows here\n")):
+            with self.assertRaisesRegex(WorkflowError, "could not parse any supported integrations"):
+                supported_integrations()
 
     def test_rerun_does_not_reinstall_existing_integration_or_extension(self):
         with patch("awd_builder.scaffold.app.shutil.which", return_value="specify"), \

@@ -1,5 +1,9 @@
 """Core workflow scaffolding logic."""
 
+import hashlib
+import os
+from pathlib import Path
+
 from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
@@ -43,6 +47,55 @@ from .prompts import build_prompt, build_script_prompt, print_step
 from .scripts import scaffold_scripts_and_gates, unreferenced_script_warnings
 
 AGENT_TIMEOUT = 900
+_SNAPSHOT_IGNORED_DIRS = {".git", "__pycache__", "node_modules", ".venv"}
+
+
+def _file_digest(path: Path) -> bytes:
+    """Return the SHA-256 digest of a file."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.digest()
+
+
+def _snapshot_tree(root: Path) -> dict[str, bytes]:
+    """Snapshot relative POSIX paths to file digests under root."""
+    snapshot: dict[str, bytes] = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SNAPSHOT_IGNORED_DIRS)
+        current = Path(dirpath)
+        for filename in sorted(filenames):
+            file_path = current / filename
+            if file_path.is_symlink():
+                continue
+            rel = file_path.relative_to(root).as_posix()
+            snapshot[rel] = _file_digest(file_path)
+    return snapshot
+
+
+def _unexpected_tree_changes(
+    before: dict[str, bytes], after: dict[str, bytes], expected_rel: str
+) -> list[str]:
+    """Return sorted paths outside expected_rel that were added, modified, or deleted."""
+    expected = Path(expected_rel).as_posix()
+    all_paths = (before.keys() | after.keys()) - {expected}
+    return sorted(path for path in all_paths if before.get(path) != after.get(path))
+
+
+def _run_guarded_agent(generator, prompt, target, expected_rel, model):
+    """Run a write-enabled generator agent and fail if files outside expected_rel change."""
+    before = _snapshot_tree(target)
+    code, stdout, stderr = run_agent(
+        generator, prompt, target, write=True, timeout=AGENT_TIMEOUT, model=model
+    )
+    after = _snapshot_tree(target)
+    unexpected = _unexpected_tree_changes(before, after, expected_rel)
+    if unexpected:
+        raise WorkflowError(
+            f"generator modified unexpected file(s) outside '{expected_rel}': {', '.join(unexpected)}"
+        )
+    return code, stdout, stderr
 
 
 def scaffold(plan, target, dry_run):
@@ -174,9 +227,7 @@ def scaffold(plan, target, dry_run):
             continue
 
         print(f"  [{kind}] {name} -> {rel_path} ...", flush=True)
-        code, stdout, stderr = run_agent(
-            generator, prompt, target, write=True, timeout=AGENT_TIMEOUT, model=default_model
-        )
+        code, stdout, stderr = _run_guarded_agent(generator, prompt, target, rel_path, default_model)
         if code == 0 and (target / rel_path).is_file():
             record_canonical_file(
                 canonical_manifest,
@@ -210,8 +261,8 @@ def scaffold(plan, target, dry_run):
                 print(f"  [script-impl] {sname} -> {script_rel}")
                 continue
             print(f"  [script-impl] {sname} -> {script_rel} ...", flush=True)
-            code, stdout, stderr = run_agent(
-                generator, script_prompt, target, write=True, timeout=AGENT_TIMEOUT, model=default_model
+            code, stdout, stderr = _run_guarded_agent(
+                generator, script_prompt, target, script_rel, default_model
             )
             if code == 0 and (target / script_rel).is_file():
                 record_canonical_file(
