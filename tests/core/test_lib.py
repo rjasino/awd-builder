@@ -1,5 +1,6 @@
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -7,6 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.core.fs import ensure_gitignore_rules  # noqa: E402
 from awd_builder.core.process import run_agent, validate_eval_harness_installed  # noqa: E402
 
 
@@ -197,6 +199,44 @@ class RunAgentTests(unittest.TestCase):
         self.assertEqual(result, (0, "done", ""))
         args = run.call_args[0][0]
         self.assertNotIn("--agent", args)
+
+
+class EnsureGitignoreRulesTests(unittest.TestCase):
+    def test_creates_gitignore_when_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            changed = ensure_gitignore_rules(tmp, [("# generated", ".agents/")])
+            self.assertTrue(changed)
+            content = (Path(tmp) / ".gitignore").read_text(encoding="utf-8")
+            self.assertEqual(content, "# generated\n.agents/\n")
+
+    def test_handles_crlf_and_slash_deduplication_variants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gitignore = Path(tmp) / ".gitignore"
+            gitignore.write_bytes(b"dist/\r\n.agents\r\n/build\r\n")
+            rules = [
+                ("# agents", "/.agents/"),
+                ("# build", "build/"),
+                ("# new", ".specify/*"),
+            ]
+            changed = ensure_gitignore_rules(tmp, rules)
+            self.assertTrue(changed)
+            content = gitignore.read_text(encoding="utf-8")
+            self.assertNotIn("/.agents/", content)
+            self.assertNotIn("build/", content)
+            self.assertIn("# new\n.specify/*\n", content)
+
+    def test_inserts_newline_when_missing_trailing_newline_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gitignore = Path(tmp) / ".gitignore"
+            gitignore.write_text("node_modules", encoding="utf-8")
+            first = ensure_gitignore_rules(tmp, [("# cache", ".cache/")])
+            second = ensure_gitignore_rules(tmp, [("# cache", ".cache/")])
+            self.assertTrue(first)
+            self.assertFalse(second)
+            self.assertEqual(
+                gitignore.read_text(encoding="utf-8"),
+                "node_modules\n# cache\n.cache/\n",
+            )
 
 
 if __name__ == "__main__":

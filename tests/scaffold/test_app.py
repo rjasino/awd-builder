@@ -113,6 +113,26 @@ class AppScaffoldIdempotencyTests(unittest.TestCase):
             with self.assertRaisesRegex(WorkflowError, "could not parse any supported integrations"):
                 supported_integrations()
 
+    def test_supported_integrations_ignores_blank_and_separator_only_rows(self):
+        table = "\n".join([
+            "┌────────┬────────┐",
+            "│        │        │",
+            "├────────┼────────┤",
+            "│  pi    │  Pi    │",
+            "│  none  │  None  │",
+            "└────────┴────────┘",
+        ])
+        with patch("awd_builder.scaffold.app.find_executable", return_value="specify"), \
+                patch("awd_builder.scaffold.app.run_checked", return_value=SimpleNamespace(stdout=table)):
+            self.assertEqual(supported_integrations(), ["pi"])
+
+    def test_supported_integrations_raises_when_only_none_row_present(self):
+        table = "│ none │ None │\n"
+        with patch("awd_builder.scaffold.app.find_executable", return_value="specify"), \
+                patch("awd_builder.scaffold.app.run_checked", return_value=SimpleNamespace(stdout=table)):
+            with self.assertRaisesRegex(WorkflowError, "could not parse any supported integrations"):
+                supported_integrations()
+
     def test_rerun_does_not_reinstall_existing_integration_or_extension(self):
         with patch("awd_builder.scaffold.app.shutil.which", return_value="specify"), \
                 patch("awd_builder.scaffold.app.run_checked", side_effect=self.installed_state), \

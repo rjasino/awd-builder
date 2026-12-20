@@ -76,7 +76,7 @@ Do these in order; run `python -m unittest discover -s tests` and `ruff check` a
 - [x] **C1.** `scaffold`: snapshot the tree before/after each generator call (or generate in a temp workspace and copy back the target file); fail or warn if files outside the expected path changed.
 - [x] **C2.** Gate automatic `uv` installation behind a flag or confirmation (`scaffold/app.py`); keep `--dry-run` text.
 - [x] **C3.** `supported_integrations`: raises a clear error when zero rows parse (done). Machine-readable output was not adopted; the box-drawing regex parser remains.
-- [ ] **C4.** (Optional) Generate independent components concurrently in `scaffold/workflow.py` with a worker limit and ordered output.
+- [ ] **C4.** (Optional) Generate independent components concurrently in `scaffold/workflow.py` with a worker limit and ordered output (requires isolating `_snapshot_tree` per worker or checking combined expected paths at batch end).
 
 ### Phase D: structural refactors (P2, larger)
 - [x] **D1.** Introduce a `Component` dataclass and one shared `load_canonical_components(target)` used by `sync`, `evals`, `overrides`, `enhance`.
@@ -85,11 +85,11 @@ Do these in order; run `python -m unittest discover -s tests` and `ruff check` a
 - [x] **D4.** Rename plan `model` to `generator_model` with backward compatibility (note `evals/report.py` and `evals/workflows.py` already emit `generator_model`).
 - [x] **D5.** Single error-handling dispatcher in `cli/main.py` replacing repeated `except WorkflowError` blocks.
 - [x] **D6.** Small reporter (`info`/`warn`/`step`) to replace `print` and the `redirect_stdout` hack in `evals/runner.py`.
-- [ ] **D7.** *(Deferred — out of scope for Phase D)* Break up the largest scaffold modules (`interview.py`, `scripts.py`, `enhance.py`) only if they keep growing.
+- [ ] **D7.** *(Deferred — out of scope for Phase D)* Break up the largest scaffold modules (`interview.py`: 403 lines, `scripts.py`: 391 lines, `enhance.py`: 407 lines) only if they keep growing.
 
 ### Phase E: tests and tooling (P3)
-- [ ] **E1.** Add missing tests: `validate_plan` folders (absolute, `..`) and duplicate names across kinds; `ensure_gitignore_rules` CRLF/no-slash variants; integration-table parser; `scripts/install.py`.
-- [ ] **E2.** Add pytest/mypy (or pyright) settings to `pyproject.toml`; extend ruff `select` (e.g. `E,F,I,B,UP`).
+- [x] **E1.** Add missing tests: `validate_plan` folders (absolute, `..`) and duplicate names across kinds; `ensure_gitignore_rules` CRLF/no-slash variants; integration-table parser; `scripts/install.py`.
+- [x] **E2.** Add pytest/mypy (or pyright) settings to `pyproject.toml`; extend ruff `select` (e.g. `E,F,I,B,UP`).
 - [x] **E3.** Update [architecture.md](architecture.md) after Phases B and D so its "Where to change things" section matches the new layout.
 
 ---
