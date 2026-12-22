@@ -10,7 +10,6 @@ import yaml
 
 from ..core.constants import (
     CANONICAL_COMMANDS,
-    CANONICAL_ROOT,
     CANONICAL_SKILLS,
     ENHANCE_COMMAND_FILE,
     ENHANCE_SKILL_DIR,

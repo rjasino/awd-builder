@@ -264,9 +264,8 @@ class RetrofitRuntimeTests(unittest.TestCase):
         for kind in ("custom", "binary", "directory", "symlink", "dangling_symlink"):
             for dry_run in (False, True):
                 with self.subTest(kind=kind, dry_run=dry_run), tempfile.TemporaryDirectory() as tmp:
-                    if kind.endswith("symlink") or kind == "symlink":
-                        if not SYMLINKS_SUPPORTED:
-                            self.skipTest("symlinks unavailable")
+                    if (kind.endswith("symlink") or kind == "symlink") and not SYMLINKS_SUPPORTED:
+                        self.skipTest("symlinks unavailable")
                     root = Path(tmp)
                     plan = _plan()
                     self._setup_scaffolded_project(root, plan)
