@@ -134,9 +134,8 @@ class InterviewTests(unittest.TestCase):
             with patch(
                 "awd_builder.scaffold.interview.run_agent",
                 return_value=(0, "name: policy-flow\ngenerator: claude-code\nharnesses:\n  - claude-code\n", ""),
-            ):
-                with self.assertRaisesRegex(WorkflowError, "must include an 'sop' mapping"):
-                    run_interview(target, answers=answers)
+            ), self.assertRaisesRegex(WorkflowError, "must include an 'sop' mapping"):
+                run_interview(target, answers=answers)
 
     def test_run_interview_refuses_overwrite_without_force(self):
         with tempfile.TemporaryDirectory() as tmp:

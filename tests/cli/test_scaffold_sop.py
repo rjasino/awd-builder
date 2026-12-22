@@ -55,9 +55,8 @@ class ScaffoldSopCliTests(unittest.TestCase):
             with patch(
                 "awd_builder.scaffold.interview.run_agent",
                 return_value=(0, yaml.safe_dump(blueprint, sort_keys=False), ""),
-            ):
-                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-                    code = main(["scaffold", "interview", str(root), "--sop-file", str(sop_file), "--approve", "--blueprint"])
+            ), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = main(["scaffold", "interview", str(root), "--sop-file", str(sop_file), "--approve", "--blueprint"])
             self.assertEqual(code, 0)
             self.assertTrue((root / "blueprint.yaml").is_file())
             self.assertFalse((root / "workflow-plan.yaml").exists())
@@ -120,9 +119,8 @@ class ScaffoldSopCliTests(unittest.TestCase):
             with patch(
                 "awd_builder.scaffold.blueprint_init.run_agent",
                 return_value=(0, yaml.safe_dump(generated, sort_keys=False), ""),
-            ):
-                with contextlib.redirect_stdout(stdout):
-                    code = main(["scaffold", "init", str(root), "--approve"])
+            ), contextlib.redirect_stdout(stdout):
+                code = main(["scaffold", "init", str(root), "--approve"])
             self.assertEqual(code, 0)
             self.assertTrue((root / "workflow-plan.yaml").is_file())
             self.assertIn("scaffold run", stdout.getvalue())

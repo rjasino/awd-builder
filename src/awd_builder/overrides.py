@@ -6,9 +6,9 @@ Deprecated: import from awd_builder.sync.overrides and awd_builder.cli.commands.
 from .cli.commands.overrides import init, register
 from .sync.overrides import (
     HARNESS_HINTS,
-    find_canonical_agent as _find_agent,
     init_agent_override,
 )
+from .sync.overrides import find_canonical_agent as _find_agent
 
 __all__ = [
     "HARNESS_HINTS",

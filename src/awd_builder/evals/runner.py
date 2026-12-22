@@ -83,12 +83,7 @@ def _has_excluded_canonical_components(target, exclusions):
     ):
         return True
     skills_dir = target / CANONICAL_SKILLS
-    if skills_dir.is_dir() and any(
-        is_eval_route_excluded(f"skill/{skill_file.parent.name}", exclusions)
-        for skill_file in skills_dir.rglob("SKILL.md")
-    ):
-        return True
-    return False
+    return bool(skills_dir.is_dir() and any(is_eval_route_excluded(f"skill/{skill_file.parent.name}", exclusions) for skill_file in skills_dir.rglob("SKILL.md")))
 
 
 def _has_excluded_managed_outputs(target, exclusions):

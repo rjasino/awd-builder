@@ -140,9 +140,9 @@ class SopInterviewTests(unittest.TestCase):
             answers = collect_interview_answers(sop_file=root / "sop.md", target=root)
             plan_yaml = yaml.safe_dump(_sample_sop_plan(open_questions=["Missing threshold?"]), sort_keys=False)
 
-            with patch("awd_builder.scaffold.interview.run_agent", return_value=(0, plan_yaml, "")):
-                with self.assertRaises(WorkflowError):
-                    run_interview(root, answers=answers, approve=True)
+            with patch("awd_builder.scaffold.interview.run_agent", return_value=(0, plan_yaml, "")), \
+                    self.assertRaises(WorkflowError):
+                run_interview(root, answers=answers, approve=True)
 
     def test_run_interview_validates_plan_before_interactive_review(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,15 +156,15 @@ class SopInterviewTests(unittest.TestCase):
             def fail_if_prompted(_):
                 raise AssertionError("review_blueprint should not prompt on invalid plan")
 
-            with patch("awd_builder.scaffold.interview.run_agent", return_value=(0, plan_yaml, "")):
-                with self.assertRaises(WorkflowError):
-                    run_interview(
-                        root,
-                        answers=answers,
-                        interactive_review=True,
-                        input_fn=fail_if_prompted,
-                        output_fn=lambda _: None,
-                    )
+            with patch("awd_builder.scaffold.interview.run_agent", return_value=(0, plan_yaml, "")), \
+                    self.assertRaises(WorkflowError):
+                run_interview(
+                    root,
+                    answers=answers,
+                    interactive_review=True,
+                    input_fn=fail_if_prompted,
+                    output_fn=lambda _: None,
+                )
 
 
 if __name__ == "__main__":

@@ -8,8 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.lib import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS, WorkflowError  # noqa: E402
-from awd_builder.sync import run as sync_run, sync_workflow  # noqa: E402
+from awd_builder.lib import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS, WorkflowError
+from awd_builder.sync import run as sync_run
+from awd_builder.sync import sync_workflow
 
 
 class SyncTests(unittest.TestCase):

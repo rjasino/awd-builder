@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, Iterable
+from typing import Any
 
 from ..core.constants import HARNESS_CAPABILITIES
 from ..core.errors import WorkflowError

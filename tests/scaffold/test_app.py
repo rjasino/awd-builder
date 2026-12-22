@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.app import app_integration_keys, ensure_tools, setup_speckit, validate_app_plan  # noqa: E402
-from awd_builder.lib import WorkflowError  # noqa: E402
+from awd_builder.app import app_integration_keys, ensure_tools, setup_speckit, validate_app_plan
+from awd_builder.lib import WorkflowError
 
 
 class AppScaffoldIdempotencyTests(unittest.TestCase):
@@ -96,9 +96,9 @@ class AppScaffoldIdempotencyTests(unittest.TestCase):
             raise WorkflowError("status failed")
 
         with patch("awd_builder.scaffold.app.shutil.which", return_value="specify"), \
-                patch("awd_builder.scaffold.app.run_checked", side_effect=fail_status), redirect_stdout(StringIO()):
-            with self.assertRaisesRegex(WorkflowError, "no re-initialization was attempted"):
-                setup_speckit("claude", ["assess"], self.target, dry_run=False)
+                patch("awd_builder.scaffold.app.run_checked", side_effect=fail_status), redirect_stdout(StringIO()), \
+                self.assertRaisesRegex(WorkflowError, "no re-initialization was attempted"):
+            setup_speckit("claude", ["assess"], self.target, dry_run=False)
 
         self.assertEqual(self.commands, [["integration", "status", "--json"]])
 

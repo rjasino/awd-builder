@@ -10,22 +10,22 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.evals import (  # noqa: E402
+from awd_builder.evals import (
     DEFAULT_RESULTS_FILE,
     DEFAULT_SUMMARY_FILE,
     diagnose,
     init,
-    load_cases,
     load_canonical_components,
+    load_cases,
     resolve_eval_harness,
-    run_eval_harness,
     run,
+    run_eval_harness,
     save_results,
 )
-from awd_builder.evals.components import populate_eval_workspace as _populate_eval_workspace  # noqa: E402
-from awd_builder.evals.runner import eval_runtime_workspace  # noqa: E402
-from awd_builder.lib import WorkflowError, load_plan  # noqa: E402
-from awd_builder.sync import sync_workflow  # noqa: E402
+from awd_builder.evals.components import populate_eval_workspace as _populate_eval_workspace
+from awd_builder.evals.runner import eval_runtime_workspace
+from awd_builder.lib import WorkflowError, load_plan
+from awd_builder.sync import sync_workflow
 
 
 class EvalResultTests(unittest.TestCase):
@@ -98,12 +98,12 @@ class EvalResultTests(unittest.TestCase):
                 (0, "ROUTE: skill/triage\n", "agent warning"),
                 (
                     0,
-                    "### `unrelated`\n"
+                    ("### `unrelated`\n"
                     "- **Likely cause:** The prompt overlaps with a skill description.\n"
                     "- **Evidence:** The actual route was skill/planner.\n"
                     "- **Recommendation:** Make the descriptions more distinct.\n"
                     "\n## Recommended Changes\n"
-                    "Update the skill description.\n",
+                    "Update the skill description.\n"),
                     "",
                 ),
             ))

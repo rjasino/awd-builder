@@ -7,7 +7,7 @@ from pathlib import Path
 from awd_builder.core.constants import BLUEPRINT_FILE, PLAN_FILE
 from awd_builder.core.errors import WorkflowError
 from awd_builder.plan.loader import load_blueprint, resolve_blueprint_file, resolve_plan_file
-from awd_builder.plan.validation import validate_blueprint, validate_plan
+from awd_builder.plan.validation import validate_plan
 
 
 def _plan_with_sources(sources):
@@ -85,9 +85,8 @@ class BlueprintSourcesTests(unittest.TestCase):
             [{"path": "docs/sop.md", "sha256": "a" * 64, "kind": "spreadsheet"}],
         ]
         for sources in bad_cases:
-            with self.subTest(sources=sources):
-                with self.assertRaises(WorkflowError):
-                    validate_plan(_plan_with_sources(sources))
+            with self.subTest(sources=sources), self.assertRaises(WorkflowError):
+                validate_plan(_plan_with_sources(sources))
 
 
 if __name__ == "__main__":

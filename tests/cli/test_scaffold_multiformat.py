@@ -45,21 +45,20 @@ class ScaffoldMultiformatCliTests(unittest.TestCase):
             with patch(
                 "awd_builder.scaffold.interview.run_agent",
                 return_value=(0, yaml.safe_dump(proposed_plan, sort_keys=False), ""),
-            ):
-                with contextlib.redirect_stdout(stdout):
-                    code = main(
-                        [
-                            "scaffold",
-                            "interview",
-                            str(root),
-                            "--sop-file",
-                            str(sop_md),
-                            "--sop-file",
-                            str(flow_png),
-                            "--blueprint",
-                            "--approve",
-                        ]
-                    )
+            ), contextlib.redirect_stdout(stdout):
+                code = main(
+                    [
+                        "scaffold",
+                        "interview",
+                        str(root),
+                        "--sop-file",
+                        str(sop_md),
+                        "--sop-file",
+                        str(flow_png),
+                        "--blueprint",
+                        "--approve",
+                    ]
+                )
 
             self.assertEqual(code, 0)
             blueprint_path = root / "blueprint.yaml"

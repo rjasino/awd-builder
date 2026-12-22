@@ -133,7 +133,7 @@ def _run_gate_case(target, case, *, harness=None, timeout=120):
         if script_dir is None:
             return False, f"invalid script name or path '{gate.get('script')}'"
         payload = case.get("input") or {}
-        ok, data, error = run_script_with_schema(script_dir, payload)
+        ok, data, _error = run_script_with_schema(script_dir, payload)
         is_blocked = (not ok) or (
             isinstance(data, dict) and (data.get("ok") is False or data.get("paid") is False)
         )

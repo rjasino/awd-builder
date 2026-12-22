@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.lib import (  # noqa: E402
+from awd_builder.lib import (
     WorkflowError,
     validate_plan,
     workflow_eval_exclusions,

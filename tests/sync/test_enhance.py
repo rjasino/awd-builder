@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder import enhance  # noqa: E402
-from awd_builder.lib import WorkflowError  # noqa: E402
-from awd_builder.sync.enhance import enhance_canonical_files  # noqa: E402
+from awd_builder import enhance
+from awd_builder.lib import WorkflowError
+from awd_builder.sync.enhance import enhance_canonical_files
 
 
 class EnhanceTests(unittest.TestCase):

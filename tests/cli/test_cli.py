@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.cli import build_parser, main  # noqa: E402
+from awd_builder.cli import build_parser, main
 
 
 class CliDefaultTargetTests(unittest.TestCase):

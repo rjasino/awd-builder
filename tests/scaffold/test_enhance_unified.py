@@ -9,13 +9,13 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from awd_builder.core.errors import WorkflowError  # noqa: E402
-from awd_builder.scaffold.enhance import (  # noqa: E402
+from awd_builder.core.errors import WorkflowError
+from awd_builder.scaffold.enhance import (
     enhance_workflow,
     install_enhance_files,
     reconcile_canonical_from_plan,
 )
-from awd_builder.scaffold.manifest import (  # noqa: E402
+from awd_builder.scaffold.manifest import (
     load_canonical_manifest,
     record_canonical_file,
     save_canonical_manifest,
