@@ -21,7 +21,10 @@ def _collect_helps(parser, prefix, out):
 
 class HelpSnapshotTests(unittest.TestCase):
     def test_help_matches_baseline(self):
-        with patch.dict(os.environ, {"COLUMNS": "80"}):
+        with patch.dict(
+            os.environ,
+            {"COLUMNS": "80", "NO_COLOR": "1", "PYTHON_COLORS": "0"},
+        ):
             actual = {}
             _collect_helps(build_parser(), "awd-builder", actual)
 
