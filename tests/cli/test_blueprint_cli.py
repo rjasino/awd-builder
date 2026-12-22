@@ -54,9 +54,8 @@ class BlueprintCliTests(unittest.TestCase):
             with patch(
                 "awd_builder.scaffold.blueprint_sync.run_agent",
                 return_value=(0, yaml.safe_dump(updated, sort_keys=False), ""),
-            ):
-                with contextlib.redirect_stdout(stdout2):
-                    code2 = main(["blueprint", "sync", str(root), "--approve"])
+            ), contextlib.redirect_stdout(stdout2):
+                code2 = main(["blueprint", "sync", str(root), "--approve"])
             self.assertEqual(code2, 0)
             saved = yaml.safe_load(bp.read_text(encoding="utf-8"))
             self.assertTrue(saved["sop"]["blueprint_approved"])

@@ -8,12 +8,12 @@ from typing import Any
 
 from ..core.constants import (
     ANTIGRAVITY_AGENT_MODELS,
+    DEFAULT_SCRIPT_RUNTIME,
     EVAL_ROUTE_PATTERN,
     GATE_FAIL_ACTIONS,
     GATE_KINDS,
     GATE_PHASES,
     GENERATOR_NAMES,
-    DEFAULT_SCRIPT_RUNTIME,
     ITEM_KINDS,
     NAME_PATTERN,
     OPENCODE_MODEL_PATTERN,
@@ -30,7 +30,6 @@ from .exclusions import (
     workflow_harnesses,
     workflow_sync_exclusions,
 )
-
 
 _BLUEPRINT_FORBIDDEN_KEYS = ("agents", "skills", "commands", "scripts", "gates")
 
@@ -81,7 +80,7 @@ def validate_plan(plan):
     """Validate a parsed workflow plan dictionary, raising WorkflowError on invalid fields."""
     harnesses, _ = _validate_metadata(plan)
     if plan.get("blueprint") is not None:
-        _check_safe_relative_file(plan["blueprint"], "blueprint")
+        check_safe_relative_file(plan["blueprint"], "blueprint")
     workflow_eval_exclusions(plan)
     workflow_sync_exclusions(plan)
     workflow_external_skills(plan)
@@ -232,7 +231,7 @@ def check_sop_sources(sources: Any) -> None:
     for entry in sources:
         if not isinstance(entry, dict):
             raise WorkflowError("every entry in 'sop.sources' must be a mapping")
-        _check_safe_relative_file(entry.get("path"), "sop.sources[].path")
+        check_safe_relative_file(entry.get("path"), "sop.sources[].path")
         sha = entry.get("sha256")
         if not isinstance(sha, str) or not _SHA256_PATTERN.fullmatch(sha):
             raise WorkflowError(f"sop source '{entry.get('path')}' must have a 64-char lowercase hex 'sha256'")
@@ -243,7 +242,7 @@ def check_sop_sources(sources: Any) -> None:
             )
 
 
-def _check_safe_relative_file(value: Any, field: str) -> None:
+def check_safe_relative_file(value: Any, field: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise WorkflowError(f"'{field}' must be a non-empty relative file path")
     portable = value.replace("\\", "/")
@@ -293,7 +292,7 @@ def check_sop(sop: dict[str, Any] | None, *, allow_mapping: bool = True) -> set[
     if sop.get("actors") is not None:
         _check_string_list(sop["actors"], "sop.actors")
     if sop.get("source_file") is not None:
-        _check_safe_relative_file(sop["source_file"], "sop.source_file")
+        check_safe_relative_file(sop["source_file"], "sop.source_file")
     check_sop_sources(sop.get("sources"))
     check_sop_clarifications(sop.get("clarifications"))
     open_questions = sop.get("open_questions") or []

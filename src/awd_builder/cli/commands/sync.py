@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from ...core.constants import APP_PLAN_FILE, PLAN_FILE
+from ...core.constants import APP_PLAN_FILE
 from ...core.errors import WorkflowError
 from ...core.harnesses import resolve_active_agents_harness
 from ...plan.exclusions import workflow_harnesses, workflow_sync_exclusions

@@ -7,7 +7,6 @@ from ...core.constants import (
     AGENTS_DIR_HARNESSES,
     APP_PLAN_FILE,
     MEMORY_GITIGNORE,
-    PLAN_FILE,
     STATE_GITIGNORE,
     WORKFLOW_HARNESS_NAMES,
 )

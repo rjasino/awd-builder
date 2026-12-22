@@ -1,5 +1,4 @@
 import json
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -7,9 +6,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-
-from awd_builder.lib import (  # noqa: E402
+from awd_builder.lib import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
@@ -19,7 +16,7 @@ from awd_builder.lib import (  # noqa: E402
     TOOLS,
     WorkflowError,
 )
-from awd_builder.scaffold import (  # noqa: E402
+from awd_builder.scaffold import (
     build_prompt,
     ensure_gitignore,
     install_memory_files,
@@ -240,7 +237,7 @@ class MemoryScaffoldTests(unittest.TestCase):
                     "agents": [{"name": "planner", "description": "Plans work."}],
                 }
 
-                def generate_component(tool_name, prompt, cwd, **_kwargs):
+                def generate_component(tool_name, prompt, cwd, *, _generator=generator, **_kwargs):
                     rel_path = next(
                         line[len("Write exactly one file: "):]
                         for line in prompt.splitlines()
@@ -252,7 +249,7 @@ class MemoryScaffoldTests(unittest.TestCase):
                         "---\nname: planner\ndescription: Plans work.\n---\n\nPlan work.\n",
                         encoding="utf-8",
                     )
-                    self.assertEqual(tool_name, generator)
+                    self.assertEqual(tool_name, _generator)
                     return 0, "", ""
 
                 with patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as agent, \

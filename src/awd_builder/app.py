@@ -24,11 +24,11 @@ from .scaffold.app import (
     json_output,
     load_app_plan,
     run_speckit,
-    scaffold_app as scaffold,
     setup_speckit,
     supported_integrations,
     validate_app_plan,
 )
+from .scaffold.app import scaffold_app as scaffold
 
 
 def run_init(args):

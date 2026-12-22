@@ -1,5 +1,4 @@
 import json
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -8,24 +7,22 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from awd_builder.evals import (  # noqa: E402
+from awd_builder.evals import (
     DEFAULT_RESULTS_FILE,
     DEFAULT_SUMMARY_FILE,
     diagnose,
     init,
-    load_cases,
     load_canonical_components,
+    load_cases,
     resolve_eval_harness,
-    run_eval_harness,
     run,
+    run_eval_harness,
     save_results,
 )
-from awd_builder.evals.components import populate_eval_workspace as _populate_eval_workspace  # noqa: E402
-from awd_builder.evals.runner import eval_runtime_workspace  # noqa: E402
-from awd_builder.lib import WorkflowError, load_plan  # noqa: E402
-from awd_builder.sync import sync_workflow  # noqa: E402
+from awd_builder.evals.components import populate_eval_workspace as _populate_eval_workspace
+from awd_builder.evals.runner import eval_runtime_workspace
+from awd_builder.lib import WorkflowError, load_plan
+from awd_builder.sync import sync_workflow
 
 
 class EvalResultTests(unittest.TestCase):
@@ -98,19 +95,20 @@ class EvalResultTests(unittest.TestCase):
                 (0, "ROUTE: skill/triage\n", "agent warning"),
                 (
                     0,
-                    "### `unrelated`\n"
+                    ("### `unrelated`\n"
                     "- **Likely cause:** The prompt overlaps with a skill description.\n"
                     "- **Evidence:** The actual route was skill/planner.\n"
                     "- **Recommendation:** Make the descriptions more distinct.\n"
                     "\n## Recommended Changes\n"
-                    "Update the skill description.\n",
+                    "Update the skill description.\n"),
                     "",
                 ),
             ))
 
             from unittest.mock import MagicMock
             agent = MagicMock(side_effect=lambda *args, **kwargs: next(responses))
-            with patch("awd_builder.evals.runner.run_agent", new=agent), \
+            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
+                    patch("awd_builder.evals.runner.run_agent", new=agent), \
                     patch("awd_builder.evals.analysis.run_agent", new=agent), \
                     redirect_stdout(StringIO()):
                 result = run(self.make_args(target))
@@ -551,7 +549,7 @@ class EvalResultTests(unittest.TestCase):
             with redirect_stdout(StringIO()):
                 sync_workflow(target, ["codex"])
 
-            with patch(
+            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), patch(
                 "awd_builder.evals.runner.run_codex_eval",
                 return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
             ) as codex, redirect_stdout(StringIO()):
@@ -632,7 +630,7 @@ class EvalResultTests(unittest.TestCase):
             with redirect_stdout(StringIO()):
                 sync_workflow(target, ["codex"])
 
-            with patch(
+            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), patch(
                 "awd_builder.evals.runner.run_agent",
                 return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
             ), redirect_stdout(StringIO()):
@@ -665,7 +663,8 @@ class EvalResultTests(unittest.TestCase):
 
             from unittest.mock import MagicMock
             agent = MagicMock(side_effect=lambda *args, **kwargs: next(responses))
-            with patch("awd_builder.evals.runner.run_agent", new=agent), \
+            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
+                    patch("awd_builder.evals.runner.run_agent", new=agent), \
                     patch("awd_builder.evals.analysis.run_agent", new=agent), \
                     redirect_stdout(StringIO()):
                 result = run(self.make_args(target, no_analysis=True))
@@ -686,7 +685,8 @@ class EvalResultTests(unittest.TestCase):
             ))
 
             next_response = lambda *args, **kwargs: next(responses)
-            with patch("awd_builder.evals.runner.run_agent", side_effect=next_response), \
+            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
+                    patch("awd_builder.evals.runner.run_agent", side_effect=next_response), \
                     patch("awd_builder.evals.analysis.run_agent", side_effect=next_response), \
                     redirect_stdout(StringIO()), redirect_stderr(StringIO()):
                 result = run(self.make_args(target))
@@ -705,7 +705,8 @@ class EvalResultTests(unittest.TestCase):
                 (0, "ROUTE: none\n", ""),
             ))
 
-            with patch("awd_builder.evals.runner.run_agent", side_effect=lambda *args, **kwargs: next(responses)), \
+            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
+                    patch("awd_builder.evals.runner.run_agent", side_effect=lambda *args, **kwargs: next(responses)), \
                     redirect_stdout(StringIO()):
                 result = run(self.make_args(target))
 
@@ -725,7 +726,8 @@ class EvalResultTests(unittest.TestCase):
                 (0, "ROUTE: none\n", ""),
             ))
 
-            with patch("awd_builder.evals.runner.run_agent", side_effect=lambda *args, **kwargs: next(responses)), \
+            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
+                    patch("awd_builder.evals.runner.run_agent", side_effect=lambda *args, **kwargs: next(responses)), \
                     redirect_stdout(StringIO()):
                 result = run(self.make_args(target, summary="evals/custom-summary.md"))
 

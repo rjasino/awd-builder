@@ -1,0 +1,96 @@
+name: CI & Auto Release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies and tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run ruff
+        run: ruff check .
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -t .
+
+  create-release:
+    name: Create GitHub Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version and check existing tag
+        id: version
+        run: |
+          python - <<'EOF'
+          import os, re, pathlib, subprocess
+          text = pathlib.Path("src/awd_builder/__init__.py").read_text(encoding="utf-8")
+          match = re.search(r'^__version__\s*=\s*"([^"]+)"', text, re.MULTILINE)
+          assert match, "Could not find __version__ in src/awd_builder/__init__.py"
+          version = match.group(1)
+          tag = f"v{version}"
+          is_prerelease = bool(re.search(r"(a|b|rc|dev)\d*$", version))
+          exists = subprocess.run(
+              ["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
+              capture_output=True,
+          ).returncode == 0
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={version}\n")
+              out.write(f"tag={tag}\n")
+              out.write(f"is_prerelease={'true' if is_prerelease else 'false'}\n")
+              out.write(f"tag_exists={'true' if exists else 'false'}\n")
+          print(f"version={version}, tag={tag}, is_prerelease={is_prerelease}, tag_exists={exists}")
+          EOF
+
+      - name: Create tag and GitHub Release
+        if: steps.version.outputs.tag_exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG"
+          git push origin "$TAG"
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            gh release create "$TAG" --title "$TAG" --prerelease --generate-notes
+          else
+            gh release create "$TAG" --title "$TAG" --generate-notes
+          fi
+
+      - name: Skip release (tag already exists)
+        if: steps.version.outputs.tag_exists == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: echo "Tag $TAG already exists; skipping release creation."

@@ -1,17 +1,14 @@
 import json
-import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from awd_builder.lib import (
     WorkflowError,
     run_agent,
     run_codex_eval,
     validate_eval_harness_installed,
-)  # noqa: E402
+)
 
 
 class RunAgentTests(unittest.TestCase):
@@ -32,9 +29,8 @@ class RunAgentTests(unittest.TestCase):
         with patch(
             "awd_builder.core.process.find_executable",
             side_effect=WorkflowError("'codex' was not found on PATH"),
-        ):
-            with self.assertRaisesRegex(WorkflowError, "codex.*installed.*PATH"):
-                validate_eval_harness_installed("codex")
+        ), self.assertRaisesRegex(WorkflowError, "codex.*installed.*PATH"):
+            validate_eval_harness_installed("codex")
 
     def test_codex_eval_uses_read_only_non_interactive_exec(self):
         prompt = "ROUTE: agent/planner"
