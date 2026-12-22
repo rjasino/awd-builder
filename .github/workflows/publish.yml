@@ -33,13 +33,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]" twine
 
-      - name: Verify tag matches __version__ (when run on a tag)
-        if: github.ref_type == 'tag'
+      - name: Verify PyPI release tag matches __version__
+        if: inputs.repository == 'pypi' || github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           python - <<'EOF'
           import os, re, pathlib
+          if os.environ["REF_TYPE"] != "tag":
+              raise SystemExit("PyPI publishing requires a version tag")
           tag = os.environ["TAG"]
           text = pathlib.Path("src/awd_builder/__init__.py").read_text(encoding="utf-8")
           match = re.search(r'^__version__\s*=\s*"([^"]+)"', text, re.MULTILINE)
@@ -92,7 +95,7 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    if: inputs.repository == 'pypi'
+    if: inputs.repository == 'pypi' && github.ref_type == 'tag'
     needs: build-and-test
     runs-on: ubuntu-latest
     environment:
