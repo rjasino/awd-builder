@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.errors import WorkflowError
@@ -96,7 +96,7 @@ def save_results(
     payload = {
         "format": "awd-builder-routing-eval-results",
         "version": 1,
-        "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "run_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "workflow": plan["name"],
         "tool": workflow_generator(plan),
         "harnesses": workflow_harnesses(plan),
