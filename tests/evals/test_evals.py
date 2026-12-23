@@ -571,6 +571,10 @@ class EvalResultTests(unittest.TestCase):
 
             with (
                 patch(
+                    "awd_builder.evals.workflows.validate_eval_harness_installed",
+                    return_value="codex",
+                ) as validate,
+                patch(
                     "awd_builder.evals.runner.run_agent",
                     return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
                 ) as codex,
@@ -579,6 +583,7 @@ class EvalResultTests(unittest.TestCase):
                 result = run(self.make_args(target, harness="codex", no_analysis=True))
 
             self.assertEqual(result, 0)
+            validate.assert_called_once_with("codex")
             codex.assert_called_once()
             self.assertEqual(codex.call_args[0][0], "codex")
             self.assertIn("command/review: Review changes", codex.call_args[0][1])
