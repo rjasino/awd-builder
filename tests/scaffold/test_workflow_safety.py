@@ -17,6 +17,7 @@ def _minimal_plan(*, with_script=False):
         "name": "safety-test",
         "generator": "claude-code",
         "harnesses": ["claude-code"],
+        "external_skills": [],
         "agents": [
             {
                 "name": "planner",
@@ -71,6 +72,33 @@ class ScaffoldSnapshotGuardTests(unittest.TestCase):
         with patch("awd_builder.scaffold.workflow.run_agent", side_effect=stray_agent), redirect_stdout(StringIO()):
             with self.assertRaisesRegex(WorkflowError, r"stray\.txt"):
                 scaffold(_minimal_plan(), self.target, dry_run=False)
+
+    def test_scaffold_fails_when_generator_creates_unexpected_symlink(self):
+        def symlink_agent(_tool, _prompt, cwd, **_kwargs):
+            out = cwd / ".awd-builder" / "canonical" / "agents" / "planner.md"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text("# planner\n", encoding="utf-8")
+            (cwd / "stray-link").symlink_to(cwd / "existing.txt")
+            return 0, "", ""
+
+        with patch("awd_builder.scaffold.workflow.run_agent", side_effect=symlink_agent), redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(WorkflowError, r"stray-link"):
+                scaffold(_minimal_plan(), self.target, dry_run=False)
+
+    def test_scaffold_fails_when_generator_writes_expected_file_as_symlink(self):
+        with tempfile.TemporaryDirectory() as external_tmp:
+            external_file = Path(external_tmp) / "outside.md"
+            external_file.write_text("# outside\n", encoding="utf-8")
+
+            def symlink_agent(_tool, _prompt, cwd, **_kwargs):
+                out = cwd / ".awd-builder" / "canonical" / "agents" / "planner.md"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.symlink_to(external_file)
+                return 0, "", ""
+
+            with patch("awd_builder.scaffold.workflow.run_agent", side_effect=symlink_agent), redirect_stdout(StringIO()):
+                with self.assertRaisesRegex(WorkflowError, r"contains a symlink"):
+                    scaffold(_minimal_plan(), self.target, dry_run=False)
 
     def test_scaffold_fails_when_generator_modifies_existing_file(self):
         def mutating_agent(_tool, _prompt, cwd, **_kwargs):

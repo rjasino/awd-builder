@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "install.py"
 

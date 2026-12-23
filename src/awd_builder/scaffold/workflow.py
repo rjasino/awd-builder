@@ -64,15 +64,34 @@ def _snapshot_tree(root: Path) -> dict[str, bytes]:
     """Snapshot relative POSIX paths to file digests under root."""
     snapshot: dict[str, bytes] = {}
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _SNAPSHOT_IGNORED_DIRS)
         current = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if d not in _SNAPSHOT_IGNORED_DIRS)
+        for dirname in dirnames:
+            dir_path = current / dirname
+            if dir_path.is_symlink():
+                rel = dir_path.relative_to(root).as_posix()
+                snapshot[rel] = b"symlink\0" + os.fsencode(os.readlink(dir_path))
+        dirnames[:] = [d for d in dirnames if not (current / d).is_symlink()]
         for filename in sorted(filenames):
             file_path = current / filename
-            if file_path.is_symlink():
-                continue
             rel = file_path.relative_to(root).as_posix()
-            snapshot[rel] = _file_digest(file_path)
+            if file_path.is_symlink():
+                snapshot[rel] = b"symlink\0" + os.fsencode(os.readlink(file_path))
+            else:
+                snapshot[rel] = _file_digest(file_path)
     return snapshot
+
+
+def _has_symlink_path(root: Path, relative: str) -> bool:
+    """Return whether a path or any of its parents under root is a symlink."""
+    current = root
+    if current.is_symlink():
+        return True
+    for part in Path(relative).parts:
+        current /= part
+        if current.is_symlink():
+            return True
+    return False
 
 
 def _unexpected_tree_changes(
@@ -86,6 +105,8 @@ def _unexpected_tree_changes(
 
 def _run_guarded_agent(generator, prompt, target, expected_rel, model):
     """Run a write-enabled generator agent and fail if files outside expected_rel change."""
+    if _has_symlink_path(target, expected_rel):
+        raise WorkflowError(f"generator output path '{expected_rel}' contains a symlink")
     before = _snapshot_tree(target)
     code, stdout, stderr = run_agent(
         generator, prompt, target, write=True, timeout=AGENT_TIMEOUT, model=model
@@ -96,6 +117,8 @@ def _run_guarded_agent(generator, prompt, target, expected_rel, model):
         raise WorkflowError(
             f"generator modified unexpected file(s) outside '{expected_rel}': {', '.join(unexpected)}"
         )
+    if _has_symlink_path(target, expected_rel):
+        raise WorkflowError(f"generator output path '{expected_rel}' contains a symlink")
     return code, stdout, stderr
 
 
