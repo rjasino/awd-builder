@@ -31,11 +31,7 @@ from .markdown import (
 from .overrides import agent_overrides, merge_metadata
 
 INTERNAL_FALLBACK_SKILL_PREFIXES = ("awd-agent-", "awd-command-")
-SPEC_KIT_INTEGRATIONS = {
-    name: spec.speckit_key
-    for name, spec in HARNESS_SPECS.items()
-    if spec.speckit_key is not None
-}
+SPEC_KIT_INTEGRATIONS = {name: spec.speckit_key for name, spec in HARNESS_SPECS.items() if spec.speckit_key is not None}
 
 
 def _agent_claude_code(source, metadata, name, description, model, body, overrides):
@@ -51,9 +47,7 @@ def _agent_claude_code(source, metadata, name, description, model, body, overrid
         skills.append("workflow-memory")
     if skills:
         fields["skills"] = skills
-    return Path(".claude/agents") / f"{name}.md", yaml_frontmatter(
-        merge_metadata(fields, overrides), body
-    )
+    return Path(".claude/agents") / f"{name}.md", yaml_frontmatter(merge_metadata(fields, overrides), body)
 
 
 def _agent_opencode(source, metadata, name, description, model, body, overrides):
@@ -61,9 +55,7 @@ def _agent_opencode(source, metadata, name, description, model, body, overrides)
     if model:
         check_opencode_model(model, f"'model' in {source}")
         fields["model"] = model
-    return Path(".opencode/agents") / f"{name}.md", yaml_frontmatter(
-        merge_metadata(fields, overrides), body
-    )
+    return Path(".opencode/agents") / f"{name}.md", yaml_frontmatter(merge_metadata(fields, overrides), body)
 
 
 def _agent_codex(source, metadata, name, description, model, body, overrides):
@@ -84,9 +76,7 @@ def _agent_markdown_writer(directory, suffix=".md"):
         fields = {"name": name, "description": description}
         if model:
             fields["model"] = model
-        return Path(directory) / f"{name}{suffix}", yaml_frontmatter(
-            merge_metadata(fields, overrides), body
-        )
+        return Path(directory) / f"{name}{suffix}", yaml_frontmatter(merge_metadata(fields, overrides), body)
 
     return _writer
 
@@ -221,9 +211,7 @@ def build_outputs(target, harnesses, *, active_agents_harness=None, exclusions=(
     if active_agents_harness is None:
         active_agents_harness = resolve_active_agents_harness(target, harnesses)
 
-    canonical_items = load_canonical_components(
-        target, exclusions=exclusions, validate_skill_names=False
-    )
+    canonical_items = load_canonical_components(target, exclusions=exclusions, validate_skill_names=False)
     agents = [item for item in canonical_items if item.kind == "agent"]
     commands = [item for item in canonical_items if item.kind == "command"]
     skills = [item for item in canonical_items if item.kind == "skill"]

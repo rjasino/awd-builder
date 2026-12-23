@@ -43,12 +43,12 @@ def _write_sop_project(root: Path) -> None:
     (root / "workflow-plan.yaml").write_text(yaml.safe_dump(plan, sort_keys=False), encoding="utf-8")
     agent_dir = root / ".awd-builder" / "canonical" / "agents"
     agent_dir.mkdir(parents=True, exist_ok=True)
-    (agent_dir / "reviewer.md").write_text("---\nname: reviewer\ndescription: Review refunds\n---\nBody\n", encoding="utf-8")
+    (agent_dir / "reviewer.md").write_text(
+        "---\nname: reviewer\ndescription: Review refunds\n---\nBody\n", encoding="utf-8"
+    )
     gate_dir = root / ".awd-builder" / "canonical" / "gates"
     gate_dir.mkdir(parents=True, exist_ok=True)
-    (gate_dir / "require-approval.yaml").write_text(
-        yaml.safe_dump(plan["gates"][0], sort_keys=False), encoding="utf-8"
-    )
+    (gate_dir / "require-approval.yaml").write_text(yaml.safe_dump(plan["gates"][0], sort_keys=False), encoding="utf-8")
     evals_dir = root / "evals"
     evals_dir.mkdir(parents=True, exist_ok=True)
     (evals_dir / "outcomes.yaml").write_text(

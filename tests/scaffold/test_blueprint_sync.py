@@ -108,7 +108,9 @@ class BlueprintSyncTests(unittest.TestCase):
             root = Path(tmp)
             sop_path, bp_path = _write_blueprint(root, "Step 1: Shortlist.")
             wf_plan = root / "workflow-plan.yaml"
-            wf_plan.write_text("name: hiring-flow\ngenerator: claude-code\nharnesses: [claude-code]\n", encoding="utf-8")
+            wf_plan.write_text(
+                "name: hiring-flow\ngenerator: claude-code\nharnesses: [claude-code]\n", encoding="utf-8"
+            )
             sop_path.write_text("Step 1: Shortlist.\nStep 2: Offer.", encoding="utf-8")
 
             updated_bp = yaml.safe_load(bp_path.read_text(encoding="utf-8"))
@@ -116,9 +118,7 @@ class BlueprintSyncTests(unittest.TestCase):
             updated_bp["generator"] = "opencode"
             updated_bp["harnesses"] = ["opencode"]
             updated_bp["custom_metadata"] = "changed"
-            updated_bp["sop"]["steps"].append(
-                {"id": "offer", "title": "Offer", "responsibility": "Extend offer."}
-            )
+            updated_bp["sop"]["steps"].append({"id": "offer", "title": "Offer", "responsibility": "Extend offer."})
             with patch(
                 "awd_builder.scaffold.blueprint_sync.run_agent",
                 return_value=(0, yaml.safe_dump(updated_bp, sort_keys=False), ""),

@@ -1,6 +1,6 @@
 import json
-import tempfile
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -124,9 +124,7 @@ class MemoryScaffoldTests(unittest.TestCase):
                 "generator": "opencode",
                 "harnesses": ["opencode"],
                 "model": "opencode-go/claude-haiku-5-5",
-                "agents": [
-                    {"name": "planner", "description": "Plans work", "instructions": "Make a plan."}
-                ],
+                "agents": [{"name": "planner", "description": "Plans work", "instructions": "Make a plan."}],
             }
 
             with redirect_stdout(StringIO()) as output:
@@ -135,9 +133,9 @@ class MemoryScaffoldTests(unittest.TestCase):
             self.assertNotIn("`model` frontmatter", output.getvalue())
 
     def test_bundled_skill_and_command_cover_all_memory_operations(self):
-        skill = (Path(__file__).resolve().parents[2] / "src/awd_builder/resources/skills/workflow-memory/SKILL.md").read_text(
-            encoding="utf-8"
-        )
+        skill = (
+            Path(__file__).resolve().parents[2] / "src/awd_builder/resources/skills/workflow-memory/SKILL.md"
+        ).read_text(encoding="utf-8")
         command = (Path(__file__).resolve().parents[2] / "src/awd_builder/resources/commands/memory.md").read_text(
             encoding="utf-8"
         )
@@ -194,7 +192,7 @@ class MemoryScaffoldTests(unittest.TestCase):
 
             def generate_component(_tool_name, prompt, cwd, **_kwargs):
                 rel_path = next(
-                    line[len("Write exactly one file: "):]
+                    line[len("Write exactly one file: ") :]
                     for line in prompt.splitlines()
                     if line.startswith("Write exactly one file: ")
                 )
@@ -203,10 +201,12 @@ class MemoryScaffoldTests(unittest.TestCase):
                 destination.write_text("generated\n", encoding="utf-8")
                 return 0, "", ""
 
-            with patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as run_agent, \
-                    patch("awd_builder.scaffold.workflow.find_executable") as find_executable, \
-                    patch("awd_builder.scaffold.workflow.run_checked") as run_checked, \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as run_agent,
+                patch("awd_builder.scaffold.workflow.find_executable") as find_executable,
+                patch("awd_builder.scaffold.workflow.run_checked") as run_checked,
+                redirect_stdout(StringIO()),
+            ):
                 scaffold(plan, target, dry_run=False)
                 scaffold(plan, target, dry_run=False)
 
@@ -240,7 +240,7 @@ class MemoryScaffoldTests(unittest.TestCase):
 
                 def generate_component(tool_name, prompt, cwd, *, _generator=generator, **_kwargs):
                     rel_path = next(
-                        line[len("Write exactly one file: "):]
+                        line[len("Write exactly one file: ") :]
                         for line in prompt.splitlines()
                         if line.startswith("Write exactly one file: ")
                     )
@@ -253,9 +253,11 @@ class MemoryScaffoldTests(unittest.TestCase):
                     self.assertEqual(tool_name, _generator)
                     return 0, "", ""
 
-                with patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as agent, \
-                        patch("awd_builder.scaffold.workflow.sync_workflow") as sync, \
-                        redirect_stdout(StringIO()):
+                with (
+                    patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as agent,
+                    patch("awd_builder.scaffold.workflow.sync_workflow") as sync,
+                    redirect_stdout(StringIO()),
+                ):
                     scaffold(plan, target, dry_run=False)
 
                 agent.assert_called_once()

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -117,9 +118,7 @@ HARNESS_SPECS: dict[str, HarnessSpec] = {
         uses_agents_dir=True,
         skills_dir=".agents/skills",
         speckit_key="pi",
-        hints=(
-            "# Pi agent exports use a skill fallback; add only metadata supported by that format.",
-        ),
+        hints=("# Pi agent exports use a skill fallback; add only metadata supported by that format.",),
         capabilities={
             "agents": "partial",
             "skills": "native",
@@ -182,14 +181,8 @@ HARNESS_SPECS: dict[str, HarnessSpec] = {
     ),
 }
 
-_HARNESS_ALIASES: dict[str, str] = {
-    alias: spec.name
-    for spec in HARNESS_SPECS.values()
-    for alias in spec.aliases
-}
-_AGENTS_DIR_SET: frozenset[str] = frozenset(
-    name for name, spec in HARNESS_SPECS.items() if spec.uses_agents_dir
-)
+_HARNESS_ALIASES: dict[str, str] = {alias: spec.name for spec in HARNESS_SPECS.values() for alias in spec.aliases}
+_AGENTS_DIR_SET: frozenset[str] = frozenset(name for name, spec in HARNESS_SPECS.items() if spec.uses_agents_dir)
 
 
 def get_harness_spec(name: str) -> HarnessSpec:
@@ -206,7 +199,9 @@ def normalize_harness_name(name: Any) -> Any:
     return _HARNESS_ALIASES.get(cleaned, cleaned)
 
 
-def resolve_active_harness(target: Any, harnesses: list[str] | tuple[str, ...], plan: dict[str, Any] | None = None) -> str | None:
+def resolve_active_harness(
+    target: Any, harnesses: list[str] | tuple[str, ...], plan: dict[str, Any] | None = None
+) -> str | None:
     """Determine the active harness from local state, plan default, or harness list."""
     from .state import load_state
 
@@ -223,7 +218,9 @@ def resolve_active_harness(target: Any, harnesses: list[str] | tuple[str, ...], 
     return harnesses[0] if harnesses else None
 
 
-def resolve_active_agents_harness(target: Any, harnesses: list[str] | tuple[str, ...], plan: dict[str, Any] | None = None) -> str | None:
+def resolve_active_agents_harness(
+    target: Any, harnesses: list[str] | tuple[str, ...], plan: dict[str, Any] | None = None
+) -> str | None:
     """Return the active harness responsible for shared `.agents/` outputs, if any."""
     active = resolve_active_harness(target, harnesses, plan)
     if active in _AGENTS_DIR_SET:

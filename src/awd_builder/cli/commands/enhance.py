@@ -39,23 +39,41 @@ def register(subparsers):
         help="canonical file under .awd-builder/canonical/{agents,skills,commands,scripts,gates}",
     )
     parser.add_argument("--instructions", default=None, help="Markdown plan describing the requested enhancements")
-    parser.add_argument("--request", default=None, help="inline enhancement description (alternative to --instructions)")
+    parser.add_argument(
+        "--request", default=None, help="inline enhancement description (alternative to --instructions)"
+    )
     parser.add_argument(
         "--scope",
         choices=VALID_SCOPES,
         default="auto",
         help="enhancement layer: auto (default), process (SOP/blueprint), plan (workflow-plan), or component",
     )
-    parser.add_argument("--blueprint", default=None, help="blueprint file relative to project folder (default: blueprint.yaml)")
+    parser.add_argument(
+        "--blueprint", default=None, help="blueprint file relative to project folder (default: blueprint.yaml)"
+    )
     parser.add_argument(
         "--sop-file",
         action="append",
         dest="sop_files",
         help="updated SOP file to include during process-level enhancement (repeatable)",
     )
-    parser.add_argument("--workflow-plan", default=PLAN_FILE, help=f"workflow configuration file (default: {PLAN_FILE})")
-    parser.add_argument("--approve", "--yes", action="store_true", dest="approve", help="apply proposed changes without interactive confirmation")
-    parser.add_argument("--force", action="store_true", help="allow updating or pruning customized/manual canonical files")
-    parser.add_argument("--prune", action="store_true", help="delete unchanged canonical files removed from workflow-plan.yaml")
-    parser.add_argument("--dry-run", action="store_true", help="print the enhancement prompt without calling the generator or syncing")
+    parser.add_argument(
+        "--workflow-plan", default=PLAN_FILE, help=f"workflow configuration file (default: {PLAN_FILE})"
+    )
+    parser.add_argument(
+        "--approve",
+        "--yes",
+        action="store_true",
+        dest="approve",
+        help="apply proposed changes without interactive confirmation",
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="allow updating or pruning customized/manual canonical files"
+    )
+    parser.add_argument(
+        "--prune", action="store_true", help="delete unchanged canonical files removed from workflow-plan.yaml"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="print the enhancement prompt without calling the generator or syncing"
+    )
     parser.set_defaults(func=run)

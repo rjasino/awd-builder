@@ -15,8 +15,6 @@ from .manifest import (
     load_manifest,
     manifest_outputs,
 )
-from .manifest import load_manifest as _load_manifest
-from .markdown import component_name as _component_name
 from .markdown import (
     component_name,
     component_routes,
@@ -25,7 +23,6 @@ from .markdown import (
     toml_value,
     yaml_frontmatter,
 )
-from .markdown import markdown_parts as _markdown_parts
 from .outputs import SPEC_KIT_INTEGRATIONS, build_outputs
 
 
@@ -73,9 +70,13 @@ def run(args):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("sync", help="sync canonical .awd-builder/canonical workflow files to selected harnesses")
+    parser = subparsers.add_parser(
+        "sync", help="sync canonical .awd-builder/canonical workflow files to selected harnesses"
+    )
     parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
-    parser.add_argument("--plan", default=PLAN_FILE, help="workflow plan file (use app-workflow-plan.yaml for app plans)")
+    parser.add_argument(
+        "--plan", default=PLAN_FILE, help="workflow plan file (use app-workflow-plan.yaml for app plans)"
+    )
     parser.add_argument("--force", action="store_true", help="overwrite unmanaged or locally modified target files")
     parser.add_argument("--dry-run", action="store_true", help="show planned sync outputs without changing files")
     parser.add_argument(

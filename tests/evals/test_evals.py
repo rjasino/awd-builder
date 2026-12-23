@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from awd_builder.core.errors import WorkflowError  # noqa: E402
 from awd_builder.evals import (
     DEFAULT_RESULTS_FILE,
     DEFAULT_SUMMARY_FILE,
@@ -21,7 +22,6 @@ from awd_builder.evals import (
 )
 from awd_builder.evals.components import populate_eval_workspace as _populate_eval_workspace  # noqa: E402
 from awd_builder.evals.runner import eval_runtime_workspace  # noqa: E402
-from awd_builder.core.errors import WorkflowError  # noqa: E402
 from awd_builder.plan.loader import load_plan  # noqa: E402
 from awd_builder.sync import sync_workflow  # noqa: E402
 
@@ -91,27 +91,34 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            responses = iter((
-                (0, "ROUTE: agent/planner\n", ""),
-                (0, "ROUTE: skill/triage\n", "agent warning"),
+            responses = iter(
                 (
-                    0,
-                    ("### `unrelated`\n"
-                    "- **Likely cause:** The prompt overlaps with a skill description.\n"
-                    "- **Evidence:** The actual route was skill/planner.\n"
-                    "- **Recommendation:** Make the descriptions more distinct.\n"
-                    "\n## Recommended Changes\n"
-                    "Update the skill description.\n"),
-                    "",
-                ),
-            ))
+                    (0, "ROUTE: agent/planner\n", ""),
+                    (0, "ROUTE: skill/triage\n", "agent warning"),
+                    (
+                        0,
+                        (
+                            "### `unrelated`\n"
+                            "- **Likely cause:** The prompt overlaps with a skill description.\n"
+                            "- **Evidence:** The actual route was skill/planner.\n"
+                            "- **Recommendation:** Make the descriptions more distinct.\n"
+                            "\n## Recommended Changes\n"
+                            "Update the skill description.\n"
+                        ),
+                        "",
+                    ),
+                )
+            )
 
             from unittest.mock import MagicMock
+
             agent = MagicMock(side_effect=lambda *args, **kwargs: next(responses))
-            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
-                    patch("awd_builder.evals.runner.run_agent", new=agent), \
-                    patch("awd_builder.evals.analysis.run_agent", new=agent), \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", new=agent),
+                patch("awd_builder.evals.analysis.run_agent", new=agent),
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target))
 
             self.assertEqual(result, 1)
@@ -142,8 +149,12 @@ class EvalResultTests(unittest.TestCase):
             self.assertEqual(agent.call_args_list[0][1].get("agent"), None)
             self.assertEqual(agent.call_args_list[1][1].get("agent"), None)
             self.assertEqual(Path(agent.call_args_list[0][0][2]).resolve(), target.resolve())
-            self.assertTrue(all("agent/planner: Current canonical planner description" in prompt for prompt in routing_prompts))
-            self.assertTrue(all("skill/triage: Current canonical triage description" in prompt for prompt in routing_prompts))
+            self.assertTrue(
+                all("agent/planner: Current canonical planner description" in prompt for prompt in routing_prompts)
+            )
+            self.assertTrue(
+                all("skill/triage: Current canonical triage description" in prompt for prompt in routing_prompts)
+            )
             self.assertTrue(all("command/review: Review changes" in prompt for prompt in routing_prompts))
             self.assertTrue(all("Stale plan description" not in prompt for prompt in routing_prompts))
             analysis_prompt = agent.call_args_list[2][0][1]
@@ -205,8 +216,10 @@ class EvalResultTests(unittest.TestCase):
                 observed_workspace["opencode"] = (workspace / ".opencode").exists()
                 return 0, analysis, ""
 
-            with patch("awd_builder.evals.analysis.run_agent", side_effect=analyze) as agent, \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.analysis.run_agent", side_effect=analyze) as agent,
+                redirect_stdout(StringIO()),
+            ):
                 result = diagnose(args)
 
             self.assertEqual(result, 0)
@@ -383,10 +396,7 @@ class EvalResultTests(unittest.TestCase):
             self.make_project(target)
             eval_path = target / "evals/routing.yaml"
             eval_path.write_text(
-                "cases:\n"
-                "  - id: review\n"
-                "    prompt: Run the review command\n"
-                "    expected: skill/awd-command-review\n",
+                "cases:\n  - id: review\n    prompt: Run the review command\n    expected: skill/awd-command-review\n",
                 encoding="utf-8",
             )
 
@@ -439,11 +449,7 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             (target / "workflow-plan.yaml").write_text(
-                "name: sample\n"
-                "generator: opencode\n"
-                "harnesses: [opencode]\n"
-                "evals:\n"
-                "  exclude: [skill/spec-kit]\n",
+                "name: sample\ngenerator: opencode\nharnesses: [opencode]\nevals:\n  exclude: [skill/spec-kit]\n",
                 encoding="utf-8",
             )
             self.write_canonical_agent(target)
@@ -499,11 +505,7 @@ class EvalResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (target / "workflow-plan.yaml").write_text(
-                "name: sample\n"
-                "generator: opencode\n"
-                "harnesses: [opencode]\n"
-                "evals:\n"
-                "  exclude: [skill/spec-kit]\n",
+                "name: sample\ngenerator: opencode\nharnesses: [opencode]\nevals:\n  exclude: [skill/spec-kit]\n",
                 encoding="utf-8",
             )
             observed = []
@@ -517,9 +519,11 @@ class EvalResultTests(unittest.TestCase):
                 self.assertTrue((workspace / ".opencode/agents/planner.md").is_file())
                 return (0, "ROUTE: agent/planner\n", "") if len(observed) == 1 else (0, "ROUTE: none\n", "")
 
-            with patch("awd_builder.evals.workflows.validate_eval_harness_installed", return_value="opencode"), \
-                    patch("awd_builder.evals.runner.run_agent", side_effect=evaluate), \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed", return_value="opencode"),
+                patch("awd_builder.evals.runner.run_agent", side_effect=evaluate),
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target, no_analysis=True))
 
             self.assertEqual(result, 0)
@@ -559,19 +563,19 @@ class EvalResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (target / "evals/routing.yaml").write_text(
-                "cases:\n"
-                "  - id: review-command\n"
-                "    prompt: /review the changed files\n"
-                "    expected: command/review\n",
+                "cases:\n  - id: review-command\n    prompt: /review the changed files\n    expected: command/review\n",
                 encoding="utf-8",
             )
             with redirect_stdout(StringIO()):
                 sync_workflow(target, ["codex"])
 
-            with patch(
-                "awd_builder.evals.runner.run_agent",
-                return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
-            ) as codex, redirect_stdout(StringIO()):
+            with (
+                patch(
+                    "awd_builder.evals.runner.run_agent",
+                    return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
+                ) as codex,
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target, harness="codex", no_analysis=True))
 
             self.assertEqual(result, 0)
@@ -593,22 +597,23 @@ class EvalResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (target / "evals/routing.yaml").write_text(
-                "cases:\n"
-                "  - id: review-command\n"
-                "    prompt: /review the changed files\n"
-                "    expected: command/review\n",
+                "cases:\n  - id: review-command\n    prompt: /review the changed files\n    expected: command/review\n",
                 encoding="utf-8",
             )
             with redirect_stdout(StringIO()):
                 sync_workflow(target, ["antigravity"])
 
-            with patch(
-                "awd_builder.evals.workflows.validate_eval_harness_installed",
-                return_value="agy",
-            ) as validate, patch(
-                "awd_builder.evals.runner.run_agent",
-                return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
-            ) as agent, redirect_stdout(StringIO()):
+            with (
+                patch(
+                    "awd_builder.evals.workflows.validate_eval_harness_installed",
+                    return_value="agy",
+                ) as validate,
+                patch(
+                    "awd_builder.evals.runner.run_agent",
+                    return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
+                ) as agent,
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target, harness="antigravity", no_analysis=True))
 
             self.assertEqual(result, 0)
@@ -641,19 +646,20 @@ class EvalResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (target / "evals/routing.yaml").write_text(
-                "cases:\n"
-                "  - id: review-command\n"
-                "    prompt: /review the changed files\n"
-                "    expected: command/review\n",
+                "cases:\n  - id: review-command\n    prompt: /review the changed files\n    expected: command/review\n",
                 encoding="utf-8",
             )
             with redirect_stdout(StringIO()):
                 sync_workflow(target, ["codex"])
 
-            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), patch(
-                "awd_builder.evals.runner.run_agent",
-                return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
-            ), redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch(
+                    "awd_builder.evals.runner.run_agent",
+                    return_value=(0, "ROUTE: skill/awd-command-review\n", ""),
+                ),
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target, harness="opencode", no_analysis=True))
 
             self.assertEqual(result, 0)
@@ -676,17 +682,22 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            responses = iter((
-                (0, "ROUTE: agent/planner\n", ""),
-                (0, "ROUTE: skill/triage\n", ""),
-            ))
+            responses = iter(
+                (
+                    (0, "ROUTE: agent/planner\n", ""),
+                    (0, "ROUTE: skill/triage\n", ""),
+                )
+            )
 
             from unittest.mock import MagicMock
+
             agent = MagicMock(side_effect=lambda *args, **kwargs: next(responses))
-            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
-                    patch("awd_builder.evals.runner.run_agent", new=agent), \
-                    patch("awd_builder.evals.analysis.run_agent", new=agent), \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", new=agent),
+                patch("awd_builder.evals.analysis.run_agent", new=agent),
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target, no_analysis=True))
 
             self.assertEqual(result, 1)
@@ -698,17 +709,24 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            responses = iter((
-                (0, "ROUTE: agent/planner\n", ""),
-                (0, "ROUTE: skill/triage\n", ""),
-                (1, "", "analysis failed"),
-            ))
+            responses = iter(
+                (
+                    (0, "ROUTE: agent/planner\n", ""),
+                    (0, "ROUTE: skill/triage\n", ""),
+                    (1, "", "analysis failed"),
+                )
+            )
 
-            next_response = lambda *args, **kwargs: next(responses)
-            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
-                    patch("awd_builder.evals.runner.run_agent", side_effect=next_response), \
-                    patch("awd_builder.evals.analysis.run_agent", side_effect=next_response), \
-                    redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            def next_response(*args, **kwargs):
+                return next(responses)
+
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", side_effect=next_response),
+                patch("awd_builder.evals.analysis.run_agent", side_effect=next_response),
+                redirect_stdout(StringIO()),
+                redirect_stderr(StringIO()),
+            ):
                 result = run(self.make_args(target))
 
             self.assertEqual(result, 1)
@@ -720,14 +738,18 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            responses = iter((
-                (0, "ROUTE: agent/planner\n", ""),
-                (0, "ROUTE: none\n", ""),
-            ))
+            responses = iter(
+                (
+                    (0, "ROUTE: agent/planner\n", ""),
+                    (0, "ROUTE: none\n", ""),
+                )
+            )
 
-            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
-                    patch("awd_builder.evals.runner.run_agent", side_effect=lambda *args, **kwargs: next(responses)), \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", side_effect=lambda *args, **kwargs: next(responses)),
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target))
 
             self.assertEqual(result, 0)
@@ -741,14 +763,18 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            responses = iter((
-                (0, "ROUTE: agent/planner\n", ""),
-                (0, "ROUTE: none\n", ""),
-            ))
+            responses = iter(
+                (
+                    (0, "ROUTE: agent/planner\n", ""),
+                    (0, "ROUTE: none\n", ""),
+                )
+            )
 
-            with patch("awd_builder.evals.workflows.validate_eval_harness_installed"), \
-                    patch("awd_builder.evals.runner.run_agent", side_effect=lambda *args, **kwargs: next(responses)), \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", side_effect=lambda *args, **kwargs: next(responses)),
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target, summary="evals/custom-summary.md"))
 
             self.assertEqual(result, 0)
@@ -759,8 +785,10 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            with patch("awd_builder.evals.workflows.validate_eval_harness_installed") as validate_harness, \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed") as validate_harness,
+                redirect_stdout(StringIO()),
+            ):
                 result = run(self.make_args(target, dry_run=True))
 
             self.assertEqual(result, 0)
@@ -772,18 +800,24 @@ class EvalResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
             self.make_project(target)
-            output = StringIO()
-            with patch(
-                "awd_builder.evals.workflows.validate_eval_harness_installed",
-                side_effect=WorkflowError("the opencode eval harness requires the 'opencode' CLI installed and available on PATH"),
-            ) as validate_harness, patch("awd_builder.evals.runner.run_agent") as run_agent, \
-                    redirect_stdout(StringIO()):
+            StringIO()
+            with (
+                patch(
+                    "awd_builder.evals.workflows.validate_eval_harness_installed",
+                    side_effect=WorkflowError(
+                        "the opencode eval harness requires the 'opencode' CLI installed and available on PATH"
+                    ),
+                ) as validate_harness,
+                patch("awd_builder.evals.runner.run_agent") as run_agent,
+                redirect_stdout(StringIO()),
+            ):
                 with self.assertRaisesRegex(WorkflowError, "installed and available on PATH"):
                     run(self.make_args(target))
 
             validate_harness.assert_called_once_with("opencode")
             run_agent.assert_not_called()
             self.assertFalse((target / DEFAULT_RESULTS_FILE).exists())
+
     def test_results_output_cannot_overwrite_eval_cases(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
@@ -826,8 +860,11 @@ class EvalResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             args = SimpleNamespace(
-                path=str(target), plan="workflow-plan.yaml", force=False,
-                timeout=30, dry_run=False,
+                path=str(target),
+                plan="workflow-plan.yaml",
+                force=False,
+                timeout=30,
+                dry_run=False,
             )
 
             def generate(_tool, _prompt, cwd, **_kwargs):
@@ -849,8 +886,10 @@ class EvalResultTests(unittest.TestCase):
                 )
                 return 0, "generated", ""
 
-            with patch("awd_builder.evals.workflows.run_agent", side_effect=generate) as run_agent, \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.evals.workflows.run_agent", side_effect=generate) as run_agent,
+                redirect_stdout(StringIO()),
+            ):
                 result = init(args)
 
             self.assertEqual(result, 0)
@@ -861,13 +900,14 @@ class EvalResultTests(unittest.TestCase):
     def test_init_dry_run_does_not_call_agent_or_create_eval_file(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
-            (target / "workflow-plan.yaml").write_text(
-                "name: sample\ntool: opencode\nagents: []\n", encoding="utf-8"
-            )
+            (target / "workflow-plan.yaml").write_text("name: sample\ntool: opencode\nagents: []\n", encoding="utf-8")
             self.write_canonical_agent(target)
             args = SimpleNamespace(
-                path=str(target), plan="workflow-plan.yaml", force=False,
-                timeout=30, dry_run=True,
+                path=str(target),
+                plan="workflow-plan.yaml",
+                force=False,
+                timeout=30,
+                dry_run=True,
             )
             with patch("awd_builder.evals.workflows.run_agent") as run_agent, redirect_stdout(StringIO()) as output:
                 result = init(args)
@@ -883,8 +923,11 @@ class EvalResultTests(unittest.TestCase):
             self.make_project(target)
             existing = (target / "evals/routing.yaml").read_text(encoding="utf-8")
             args = SimpleNamespace(
-                path=str(target), plan="workflow-plan.yaml", force=False,
-                timeout=30, dry_run=False,
+                path=str(target),
+                plan="workflow-plan.yaml",
+                force=False,
+                timeout=30,
+                dry_run=False,
             )
             with patch("awd_builder.evals.workflows.run_agent") as run_agent:
                 with self.assertRaises(WorkflowError):

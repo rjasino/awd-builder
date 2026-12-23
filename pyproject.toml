@@ -52,6 +52,15 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 
+[tool.ruff.lint.per-file-ignores]
+# Long prose strings (prompt templates, docstrings, fixtures) are not wrapped.
+"src/awd_builder/__init__.py" = ["E501"]
+"src/awd_builder/plan/validation.py" = ["E501"]
+"src/awd_builder/scaffold/enhance_prompts.py" = ["E501"]
+"src/awd_builder/scaffold/prompts.py" = ["E501"]
+"src/awd_builder/sync/outputs.py" = ["E501"]
+"tests/**" = ["E501"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
@@ -59,3 +68,4 @@ testpaths = ["tests"]
 python_version = "3.9"
 ignore_missing_imports = true
 check_untyped_defs = false
+

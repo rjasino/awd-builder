@@ -31,16 +31,12 @@ def run(args):
     exclusions = list(normalized.exclusions)
 
     if harness not in harnesses:
-        raise WorkflowError(
-            f"harness '{harness}' is not in {args.plan} harnesses: {', '.join(harnesses)}"
-        )
+        raise WorkflowError(f"harness '{harness}' is not in {args.plan} harnesses: {', '.join(harnesses)}")
 
     if args.dry_run:
         ensure_canonical_layout(target, dry_run=True, exclusions=exclusions)
         active_agents = (
-            harness
-            if harness in AGENTS_DIR_HARNESSES
-            else resolve_active_agents_harness(target, harnesses, plan)
+            harness if harness in AGENTS_DIR_HARNESSES else resolve_active_agents_harness(target, harnesses, plan)
         )
         outputs, warnings = build_outputs(
             target,
@@ -67,9 +63,7 @@ def run(args):
     )
     save_state(target, {"active_harness": harness})
     active_agents = (
-        harness
-        if harness in AGENTS_DIR_HARNESSES
-        else resolve_active_agents_harness(target, harnesses, plan)
+        harness if harness in AGENTS_DIR_HARNESSES else resolve_active_agents_harness(target, harnesses, plan)
     )
     print(f"Switched active harness to {harness}")
     report = format_capability_report(harnesses, plan=plan)
@@ -101,5 +95,7 @@ def register(subparsers):
     parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
     parser.add_argument("--plan", default=None, help="workflow plan file (use app-workflow-plan.yaml for app plans)")
     parser.add_argument("--force", action="store_true", help="overwrite unmanaged or locally modified target files")
-    parser.add_argument("--dry-run", action="store_true", help="show planned switch and sync outputs without changing files")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="show planned switch and sync outputs without changing files"
+    )
     parser.set_defaults(func=run)

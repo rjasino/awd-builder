@@ -11,7 +11,6 @@ from ..core.constants import (
     CANONICAL_SKILLS,
     EVAL_FILE,
     LEGACY_CANONICAL_SKILLS,
-    NAME_PATTERN,
     PLAN_FILE,
 )
 from ..core.errors import WorkflowError
@@ -91,9 +90,7 @@ def load_canonical_components(target, plan=None, *, include_routes=()):
         {
             "kind": item.kind,
             "name": item.name,
-            "description": canonical_description(
-                item.frontmatter, item.source, required=(item.kind != "command")
-            ),
+            "description": canonical_description(item.frontmatter, item.source, required=(item.kind != "command")),
             "path": item.source,
         }
         for item in loaded
@@ -110,10 +107,7 @@ def format_component_catalog(inventory):
     """Format canonical component inventory for routing prompts."""
     if not inventory:
         return "(no canonical agents, skills, or commands found; choose none)"
-    return "\n".join(
-        f"- {item['kind']}/{item['name']}: {item['description']}"
-        for item in inventory
-    )
+    return "\n".join(f"- {item['kind']}/{item['name']}: {item['description']}" for item in inventory)
 
 
 def populate_eval_workspace(
@@ -159,7 +153,11 @@ def populate_eval_workspace(
                         ignored = []
                         for name in names:
                             child_relative = directory_relative / name
-                            if child_relative in excluded_skill_dirs or directory_relative == Path(".") and name in fallback_skill_names:
+                            if (
+                                child_relative in excluded_skill_dirs
+                                or directory_relative == Path(".")
+                                and name in fallback_skill_names
+                            ):
                                 ignored.append(name)
                         return ignored
 
@@ -209,13 +207,15 @@ def snapshot_components(target, inventory):
             relative = source.relative_to(target).as_posix()
         except (OSError, ValueError) as error:
             raise WorkflowError(f"could not snapshot canonical component {source}: {error}") from error
-        snapshot.append({
-            "kind": item["kind"],
-            "id": item["name"],
-            "description": item["description"],
-            "path": relative,
-            "sha256": digest,
-        })
+        snapshot.append(
+            {
+                "kind": item["kind"],
+                "id": item["name"],
+                "description": item["description"],
+                "path": relative,
+                "sha256": digest,
+            }
+        )
     return snapshot
 
 
@@ -226,16 +226,10 @@ def component_drift(target, recorded_snapshot, plan=None):
     current = load_canonical_components(target, plan)
     current_snapshot = snapshot_components(target, current)
     try:
-        expected = {
-            (item["kind"], item["id"], item["path"]): item["sha256"]
-            for item in recorded_snapshot
-        }
+        expected = {(item["kind"], item["id"], item["path"]): item["sha256"] for item in recorded_snapshot}
     except (KeyError, TypeError) as error:
         raise WorkflowError("results file has an invalid canonical component snapshot") from error
-    actual = {
-        (item["kind"], item["id"], item["path"]): item["sha256"]
-        for item in current_snapshot
-    }
+    actual = {(item["kind"], item["id"], item["path"]): item["sha256"] for item in current_snapshot}
     differences = []
     for key in sorted(set(expected) | set(actual)):
         if expected.get(key) != actual.get(key):

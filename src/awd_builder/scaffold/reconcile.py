@@ -148,11 +148,7 @@ def _reconcile_canonical_from_plan(
                     manifest, script_rel, (target / script_rel).read_bytes(), sop_steps=component_sop_steps(script)
                 )
         elif old_scripts[name] != script:
-            old_entry_rel = (
-                CANONICAL_SCRIPTS
-                / name
-                / script_entrypoint(old_scripts[name]["runtime"])
-            ).as_posix()
+            old_entry_rel = (CANONICAL_SCRIPTS / name / script_entrypoint(old_scripts[name]["runtime"])).as_posix()
             spec_rel = (CANONICAL_SCRIPTS / name / "spec.yaml").as_posix()
             tracked_paths = (spec_rel, old_entry_rel, entry_rel)
             protected = []
@@ -180,9 +176,15 @@ def _reconcile_canonical_from_plan(
             if not entry_path.is_file():
                 scaffold_scripts_and_gates({"scripts": [script], "gates": []}, target, False, manifest)
             _patch_canonical_file(
-                target, generator=generator, model=model, rel_path=entry_rel,
-                old_item=old_scripts[name], new_item=script, manifest=manifest,
-                sop_steps=component_sop_steps(script), output_fn=output_fn,
+                target,
+                generator=generator,
+                model=model,
+                rel_path=entry_rel,
+                old_item=old_scripts[name],
+                new_item=script,
+                manifest=manifest,
+                sop_steps=component_sop_steps(script),
+                output_fn=output_fn,
             )
             spec_path = target / spec_rel
             spec_path.parent.mkdir(parents=True, exist_ok=True)
@@ -198,9 +200,7 @@ def _reconcile_canonical_from_plan(
                 (script_dir / script_entrypoint(old_script["runtime"])).as_posix(),
                 (script_dir / "spec.yaml").as_posix(),
             ):
-                _prune_file(
-                    target, rel_path, manifest, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn
-                )
+                _prune_file(target, rel_path, manifest, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn)
 
     # 2. Gates
     old_gates = {str(g["name"]): g for g in (old_plan.get("gates") or [])}
@@ -217,11 +217,21 @@ def _reconcile_canonical_from_plan(
                 output_fn(f"  [would update] {gate_rel}")
             else:
                 (target / gate_rel).write_text(yaml.safe_dump(gate, sort_keys=False), encoding="utf-8")
-                record_canonical_file(manifest, gate_rel, (target / gate_rel).read_bytes(), sop_steps=component_sop_steps(gate))
+                record_canonical_file(
+                    manifest, gate_rel, (target / gate_rel).read_bytes(), sop_steps=component_sop_steps(gate)
+                )
                 output_fn(f"  [gate] updated {gate_rel}")
     for name in old_gates:
         if name not in new_gates:
-            _prune_file(target, (CANONICAL_GATES / f"{name}.yaml").as_posix(), manifest, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn)
+            _prune_file(
+                target,
+                (CANONICAL_GATES / f"{name}.yaml").as_posix(),
+                manifest,
+                force=force,
+                prune=prune,
+                dry_run=dry_run,
+                output_fn=output_fn,
+            )
 
     # 3. Agents, skills, commands
     old_comp = {(kind, str(item["name"])): item for kind, item in components(old_plan)}
@@ -240,10 +250,14 @@ def _reconcile_canonical_from_plan(
                 output_fn(f"  [would create] {rel_path}")
                 continue
             output_fn(f"  [create] {rel_path} ...")
-            code, stdout, stderr = run_agent(generator, prompt, target, write=True, timeout=ENHANCE_TIMEOUT, model=model)
+            code, stdout, stderr = run_agent(
+                generator, prompt, target, write=True, timeout=ENHANCE_TIMEOUT, model=model
+            )
             if code != 0 or not (target / rel_path).is_file():
                 raise WorkflowError(f"failed to generate {kind}/{name}: {(stderr or stdout)[-400:]}")
-            record_canonical_file(manifest, rel_path, (target / rel_path).read_bytes(), sop_steps=component_sop_steps(item))
+            record_canonical_file(
+                manifest, rel_path, (target / rel_path).read_bytes(), sop_steps=component_sop_steps(item)
+            )
         elif old_comp[(kind, name)] != item:
             status = check_canonical_status(target, manifest, rel_path)
             if status in {"customized", "manual", "untracked"} and not force:
@@ -252,13 +266,27 @@ def _reconcile_canonical_from_plan(
                 output_fn(f"  [would patch] {rel_path}")
             else:
                 _patch_canonical_file(
-                    target, generator=generator, model=model, rel_path=rel_path,
-                    old_item=old_comp[(kind, name)], new_item=item, manifest=manifest,
-                    sop_steps=component_sop_steps(item), output_fn=output_fn,
+                    target,
+                    generator=generator,
+                    model=model,
+                    rel_path=rel_path,
+                    old_item=old_comp[(kind, name)],
+                    new_item=item,
+                    manifest=manifest,
+                    sop_steps=component_sop_steps(item),
+                    output_fn=output_fn,
                 )
     for kind, name in old_comp:
         if (kind, name) not in new_comp:
-            _prune_file(target, canonical_component_relpath(kind, name), manifest, force=force, prune=prune, dry_run=dry_run, output_fn=output_fn)
+            _prune_file(
+                target,
+                canonical_component_relpath(kind, name),
+                manifest,
+                force=force,
+                prune=prune,
+                dry_run=dry_run,
+                output_fn=output_fn,
+            )
 
     if not dry_run and (manifest.get("files") or (target / CANONICAL_MANIFEST).exists()):
         save_canonical_manifest(target, manifest)

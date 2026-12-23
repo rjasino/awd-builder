@@ -64,7 +64,9 @@ def run(args):
 
 def register(subparsers):
     """Register the `sync` subcommand."""
-    parser = subparsers.add_parser("sync", help="sync canonical .awd-builder/canonical workflow files to selected harnesses")
+    parser = subparsers.add_parser(
+        "sync", help="sync canonical .awd-builder/canonical workflow files to selected harnesses"
+    )
     parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
     parser.add_argument("--plan", default=None, help="workflow plan file (use app-workflow-plan.yaml for app plans)")
     parser.add_argument("--force", action="store_true", help="overwrite unmanaged or locally modified target files")

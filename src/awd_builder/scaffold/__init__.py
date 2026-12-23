@@ -53,8 +53,12 @@ def register(subparsers):
 
     run_parser = actions.add_parser("run", help="scaffold the workflow described in the plan")
     run_parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
-    run_parser.add_argument("--plan", default=PLAN_FILE, help=f"plan file, relative to the project folder (default: {PLAN_FILE})")
-    run_parser.add_argument("--dry-run", action="store_true", help="print what would happen, including prompts, and change nothing")
+    run_parser.add_argument(
+        "--plan", default=PLAN_FILE, help=f"plan file, relative to the project folder (default: {PLAN_FILE})"
+    )
+    run_parser.add_argument(
+        "--dry-run", action="store_true", help="print what would happen, including prompts, and change nothing"
+    )
     run_parser.set_defaults(func=run)
 
 

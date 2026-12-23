@@ -309,7 +309,9 @@ def enhance_workflow(
             if plan_diff:
                 output_fn(plan_diff)
             if not _confirm(
-                f"Apply incremental changes to {plan_path.name} and canonical files?", approve=approve, input_fn=input_fn
+                f"Apply incremental changes to {plan_path.name} and canonical files?",
+                approve=approve,
+                input_fn=input_fn,
             ):
                 output_fn(f"Updated {bp_path.name} only; {plan_path.name} was left unchanged.")
                 return
@@ -354,7 +356,9 @@ def enhance_workflow(
         plan_diff = unified_diff_text(current_plan_yaml, proposed_plan_yaml, plan_path.name)
         if plan_diff:
             output_fn(plan_diff)
-        if not _confirm(f"Apply changes to {plan_path.name} and reconcile canonical files?", approve=approve, input_fn=input_fn):
+        if not _confirm(
+            f"Apply changes to {plan_path.name} and reconcile canonical files?", approve=approve, input_fn=input_fn
+        ):
             output_fn("Enhancement cancelled; no files were changed.")
             return
         try:
