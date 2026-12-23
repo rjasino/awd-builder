@@ -104,7 +104,9 @@ class SopGenerationTests(unittest.TestCase):
             def fake_run_agent(_gen, _prompt, cwd, **_kwargs):
                 agent_file = Path(cwd) / agent_rel
                 agent_file.parent.mkdir(parents=True, exist_ok=True)
-                agent_file.write_text("---\nname: refund-reviewer\ndescription: Reviews\n---\nOriginal\n", encoding="utf-8")
+                agent_file.write_text(
+                    "---\nname: refund-reviewer\ndescription: Reviews\n---\nOriginal\n", encoding="utf-8"
+                )
                 return 0, "", ""
 
             with patch("awd_builder.scaffold.workflow.run_agent", side_effect=fake_run_agent):
@@ -120,7 +122,6 @@ class SopGenerationTests(unittest.TestCase):
 
             self.assertEqual((root / agent_rel).read_text(encoding="utf-8"), custom_text)
             self.assertIn("customized", stdout.getvalue())
-
 
     def test_build_workflow_plan_from_blueprint_prompt_omits_sop_and_requests_provenance(self):
         bp = {
@@ -228,10 +229,13 @@ class SopGenerationTests(unittest.TestCase):
             self.assertFalse(yaml.safe_load(bp_path.read_text(encoding="utf-8"))["sop"]["blueprint_approved"])
             self.assertFalse((root / "workflow-plan.yaml").exists())
 
-            with patch(
-                "awd_builder.scaffold.blueprint_init.run_agent",
-                return_value=(1, "", "synthesis failed"),
-            ), self.assertRaises(WorkflowError):
+            with (
+                patch(
+                    "awd_builder.scaffold.blueprint_init.run_agent",
+                    return_value=(1, "", "synthesis failed"),
+                ),
+                self.assertRaises(WorkflowError),
+            ):
                 synthesize_workflow_plan(root, approve=True, output_fn=lambda _: None)
             self.assertFalse(yaml.safe_load(bp_path.read_text(encoding="utf-8"))["sop"]["blueprint_approved"])
 
@@ -242,6 +246,7 @@ class SopGenerationTests(unittest.TestCase):
                 synthesize_workflow_plan(root, approve=True, output_fn=lambda _: None)
 
             self.assertTrue(yaml.safe_load(bp_path.read_text(encoding="utf-8"))["sop"]["blueprint_approved"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,12 +1,16 @@
 """Core workflow scaffolding logic."""
 
+import hashlib
+import os
+from pathlib import Path
+
 from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
-    DEFAULT_EXTERNAL_SKILLS,
     ENHANCE_SKILL_NAME,
     EVAL_CREATOR_DIR,
+    EVAL_CREATOR_SKILL_NAME,
     MEMORY_DIR,
     MEMORY_SKILL_NAME,
     TOOLS,
@@ -17,6 +21,7 @@ from ..core.constants import (
 from ..core.errors import WorkflowError
 from ..core.harnesses import resolve_active_agents_harness
 from ..core.process import find_executable, run_agent, run_checked
+from ..core.report import get_reporter
 from ..plan.exclusions import (
     component_sop_steps,
     components,
@@ -28,6 +33,7 @@ from ..plan.exclusions import (
     workflow_sop,
     workflow_sync_exclusions,
 )
+from ..plan.model import resolve_generator_model
 from ..sync.engine import sync_workflow
 from ..sync.gates import matching_gates
 from .enhance import install_enhance_files
@@ -41,8 +47,79 @@ from .memory import copy_missing_files, install_memory_files
 from .prompts import build_prompt, build_script_prompt, print_step
 from .scripts import scaffold_scripts_and_gates, unreferenced_script_warnings
 
-EXTERNAL_SKILLS = DEFAULT_EXTERNAL_SKILLS
 AGENT_TIMEOUT = 900
+_SNAPSHOT_IGNORED_DIRS = {".git", "__pycache__", "node_modules", ".venv"}
+
+
+def _file_digest(path: Path) -> bytes:
+    """Return the SHA-256 digest of a file."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.digest()
+
+
+def _snapshot_tree(root: Path) -> dict[str, bytes]:
+    """Snapshot relative POSIX paths to file digests under root."""
+    snapshot: dict[str, bytes] = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        current = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if d not in _SNAPSHOT_IGNORED_DIRS)
+        for dirname in dirnames:
+            dir_path = current / dirname
+            if dir_path.is_symlink():
+                rel = dir_path.relative_to(root).as_posix()
+                snapshot[rel] = b"symlink\0" + os.fsencode(os.readlink(dir_path))
+        dirnames[:] = [d for d in dirnames if not (current / d).is_symlink()]
+        for filename in sorted(filenames):
+            file_path = current / filename
+            rel = file_path.relative_to(root).as_posix()
+            if file_path.is_symlink():
+                snapshot[rel] = b"symlink\0" + os.fsencode(os.readlink(file_path))
+            else:
+                snapshot[rel] = _file_digest(file_path)
+    return snapshot
+
+
+def _has_symlink_path(root: Path, relative: str) -> bool:
+    """Return whether a path or any of its parents under root is a symlink."""
+    current = root
+    if current.is_symlink():
+        return True
+    for part in Path(relative).parts:
+        current /= part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _unexpected_tree_changes(
+    before: dict[str, bytes], after: dict[str, bytes], expected_rel: str
+) -> list[str]:
+    """Return sorted paths outside expected_rel that were added, modified, or deleted."""
+    expected = Path(expected_rel).as_posix()
+    all_paths = (before.keys() | after.keys()) - {expected}
+    return sorted(path for path in all_paths if before.get(path) != after.get(path))
+
+
+def _run_guarded_agent(generator, prompt, target, expected_rel, model):
+    """Run a write-enabled generator agent and fail if files outside expected_rel change."""
+    if _has_symlink_path(target, expected_rel):
+        raise WorkflowError(f"generator output path '{expected_rel}' contains a symlink")
+    before = _snapshot_tree(target)
+    code, stdout, stderr = run_agent(
+        generator, prompt, target, write=True, timeout=AGENT_TIMEOUT, model=model
+    )
+    after = _snapshot_tree(target)
+    unexpected = _unexpected_tree_changes(before, after, expected_rel)
+    if unexpected:
+        raise WorkflowError(
+            f"generator modified unexpected file(s) outside '{expected_rel}': {', '.join(unexpected)}"
+        )
+    if _has_symlink_path(target, expected_rel):
+        raise WorkflowError(f"generator output path '{expected_rel}' contains a symlink")
+    return code, stdout, stderr
 
 
 def scaffold(plan, target, dry_run):
@@ -68,6 +145,7 @@ def scaffold(plan, target, dry_run):
         if (kind, item["name"]) in reserved:
             raise WorkflowError(f"{kind} name '{item['name']}' is reserved for {reserved[(kind, item['name'])]}")
 
+    reporter = get_reporter()
     print_step("Folders")
 
     folders = [
@@ -82,10 +160,10 @@ def scaffold(plan, target, dry_run):
     ]
     for folder in dict.fromkeys(folders):
         if dry_run:
-            print(f"  would create {folder}")
+            reporter.info(f"  would create {folder}")
         else:
             (target / folder).mkdir(parents=True, exist_ok=True)
-            print(f"  ok {folder}")
+            reporter.info(f"  ok {folder}")
 
     explicit_sync_exclusions = workflow_explicit_sync_exclusions(plan)
     external_skills = [
@@ -99,26 +177,26 @@ def scaffold(plan, target, dry_run):
         for repo, skill in external_skills:
             skill_dst = target / tool["skills_dir"] / skill
             if skill_dst.exists():
-                print(f"  {'would keep' if dry_run else 'kept'} existing {skill}")
+                reporter.info(f"  {'would keep' if dry_run else 'kept'} existing {skill}")
                 continue
             if npx is None:
                 npx = find_executable("npx")
             args = [npx, "--yes", "skills", "add", repo, "--skill", skill, "-a", tool["skills_agent"], "--copy", "-y"]
             if dry_run:
-                print(f"  would run: {' '.join(args)}")
+                reporter.info(f"  would run: {' '.join(args)}")
             else:
                 run_checked(args, target)
-                print(f"  ok {skill}")
+                reporter.info(f"  ok {skill}")
 
     print_step("Local skill: eval-creator")
-    eval_dst = target / tool["skills_dir"] / "eval-creator"
+    eval_dst = target / CANONICAL_SKILLS / EVAL_CREATOR_SKILL_NAME
     if dry_run:
-        print(f"  would copy missing files from {EVAL_CREATOR_DIR} to {eval_dst} (existing files kept)")
+        reporter.info(f"  would copy missing files from {EVAL_CREATOR_DIR} to {eval_dst} (existing files kept)")
     else:
         if copy_missing_files(EVAL_CREATOR_DIR, eval_dst):
-            print(f"  installed missing files in {eval_dst.relative_to(target)}")
+            reporter.info(f"  installed missing files in {eval_dst.relative_to(target)}")
         else:
-            print(f"  kept existing {eval_dst.relative_to(target)}")
+            reporter.info(f"  kept existing {eval_dst.relative_to(target)}")
 
     install_memory_files(target, tool, dry_run)
     install_enhance_files(target, dry_run)
@@ -127,10 +205,10 @@ def scaffold(plan, target, dry_run):
     canonical_manifest = load_canonical_manifest(target) if not dry_run else None
     created_scripts = scaffold_scripts_and_gates(plan, target, dry_run, canonical_manifest)
     for warning in unreferenced_script_warnings(plan):
-        print(f"  [warning] {warning}")
+        reporter.info(f"  [warning] {warning}")
 
     print_step("Agents, skills and commands")
-    default_model = plan.get("model")
+    default_model = resolve_generator_model(plan)
     failures = []
     all_scripts = resolved_scripts(plan)
     all_gates = plan.get("gates") or []
@@ -152,7 +230,6 @@ def scaffold(plan, target, dry_run):
         prompt, rel_path = build_prompt(
             kind,
             item,
-            generator,
             agent_model,
             scripts=relevant_scripts,
             gates=item_gates,
@@ -162,22 +239,20 @@ def scaffold(plan, target, dry_run):
         if component_path.exists():
             status = check_canonical_status(target, canonical_manifest, rel_path)
             if status == "customized":
-                print(f"  [{kind}] {name} -> {rel_path} (customized: protected, manual edits preserved)")
+                reporter.info(f"  [{kind}] {name} -> {rel_path} (customized: protected, manual edits preserved)")
             else:
                 action = "would keep" if dry_run else "kept"
-                print(f"  [{kind}] {name} -> {rel_path} ({action} existing file)")
+                reporter.info(f"  [{kind}] {name} -> {rel_path} ({action} existing file)")
             continue
         if dry_run:
-            print(f"  [{kind}] {name} -> {rel_path}")
-            print("  ---- prompt ----")
-            print("\n".join(f"  {line}" for line in prompt.splitlines()))
-            print("  ----------------")
+            reporter.info(f"  [{kind}] {name} -> {rel_path}")
+            reporter.info("  ---- prompt ----")
+            reporter.info("\n".join(f"  {line}" for line in prompt.splitlines()))
+            reporter.info("  ----------------")
             continue
 
-        print(f"  [{kind}] {name} -> {rel_path} ...", flush=True)
-        code, stdout, stderr = run_agent(
-            generator, prompt, target, write=True, timeout=AGENT_TIMEOUT, model=default_model
-        )
+        reporter.info(f"  [{kind}] {name} -> {rel_path} ...", flush=True)
+        code, stdout, stderr = _run_guarded_agent(generator, prompt, target, rel_path, default_model)
         if code == 0 and (target / rel_path).is_file():
             record_canonical_file(
                 canonical_manifest,
@@ -186,11 +261,11 @@ def scaffold(plan, target, dry_run):
                 origin="generated",
                 sop_steps=sop_steps,
             )
-            print("    ok")
+            reporter.info("    ok")
         else:
             output = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
             reason = output[-300:] or f"exit code {code}, file not written"
-            print(f"    FAILED: {reason}")
+            reporter.info(f"    FAILED: {reason}")
             failures.append(f"{kind}/{name}")
 
     if created_scripts:
@@ -208,11 +283,11 @@ def scaffold(plan, target, dry_run):
             ]
             script_prompt, script_rel = build_script_prompt(script, sop_steps=matched_sop)
             if dry_run:
-                print(f"  [script-impl] {sname} -> {script_rel}")
+                reporter.info(f"  [script-impl] {sname} -> {script_rel}")
                 continue
-            print(f"  [script-impl] {sname} -> {script_rel} ...", flush=True)
-            code, stdout, stderr = run_agent(
-                generator, script_prompt, target, write=True, timeout=AGENT_TIMEOUT, model=default_model
+            reporter.info(f"  [script-impl] {sname} -> {script_rel} ...", flush=True)
+            code, stdout, stderr = _run_guarded_agent(
+                generator, script_prompt, target, script_rel, default_model
             )
             if code == 0 and (target / script_rel).is_file():
                 record_canonical_file(
@@ -222,11 +297,11 @@ def scaffold(plan, target, dry_run):
                     origin="generated",
                     sop_steps=component_sop_steps(script),
                 )
-                print("    ok")
+                reporter.info("    ok")
             else:
                 output = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)
                 reason = output[-300:] or f"exit code {code}, file not written"
-                print(f"    FAILED: {reason}")
+                reporter.info(f"    FAILED: {reason}")
                 failures.append(f"script/{sname}")
 
     if not dry_run and canonical_manifest.get("files"):
@@ -235,8 +310,8 @@ def scaffold(plan, target, dry_run):
     if failures:
         raise WorkflowError(f"these components failed: {', '.join(failures)}")
     if dry_run:
-        print(f"\n== Sync targets: {', '.join(harnesses)}")
-        print("  would sync canonical files from .awd-builder/canonical to each harness")
+        reporter.step(f"Sync targets: {', '.join(harnesses)}")
+        reporter.info("  would sync canonical files from .awd-builder/canonical to each harness")
     else:
         print_step("Sync harnesses")
         exclusions = workflow_sync_exclusions(plan)

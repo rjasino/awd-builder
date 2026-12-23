@@ -30,6 +30,7 @@ from .exclusions import (
     workflow_harnesses,
     workflow_sync_exclusions,
 )
+from .model import resolve_generator_model
 
 _BLUEPRINT_FORBIDDEN_KEYS = ("agents", "skills", "commands", "scripts", "gates")
 
@@ -42,9 +43,7 @@ def _validate_metadata(plan: dict[str, Any]) -> tuple[list[str], str]:
         raise WorkflowError("the plan needs a 'name'")
     harnesses = workflow_harnesses(plan)
     if not harnesses:
-        raise WorkflowError(
-            f"'harnesses' must contain at least one of: {', '.join(WORKFLOW_HARNESS_NAMES)}"
-        )
+        raise WorkflowError(f"'harnesses' must contain at least one of: {', '.join(WORKFLOW_HARNESS_NAMES)}")
     generator = workflow_generator(plan)
     if generator not in GENERATOR_NAMES:
         raise WorkflowError(f"'generator' must be one of: {', '.join(GENERATOR_NAMES)}")
@@ -52,14 +51,14 @@ def _validate_metadata(plan: dict[str, Any]) -> tuple[list[str], str]:
     if default_harness is not None:
         normalized_default = normalize_harness_name(default_harness)
         if not isinstance(default_harness, str) or normalized_default not in harnesses:
-            raise WorkflowError(
-                f"'default_harness' must be one of the plan's harnesses: {', '.join(harnesses)}"
-            )
-    if plan.get("model") is not None:
+            raise WorkflowError(f"'default_harness' must be one of the plan's harnesses: {', '.join(harnesses)}")
+    gen_model = resolve_generator_model(plan)
+    if gen_model is not None:
+        field_name = "'generator_model'" if plan.get("generator_model") is not None else "'model'"
         if generator == "opencode":
-            check_opencode_model(plan["model"], "'model'")
+            check_opencode_model(gen_model, field_name)
         else:
-            check_model(plan["model"], "'model'")
+            check_model(gen_model, field_name)
     return harnesses, generator
 
 
@@ -110,8 +109,7 @@ def validate_plan(plan):
                     check_opencode_model(item["model"], where)
                 if "antigravity" in harnesses and item["model"] not in ANTIGRAVITY_AGENT_MODELS:
                     raise WorkflowError(
-                        f"{where} must be one of: {', '.join(ANTIGRAVITY_AGENT_MODELS)} "
-                        "when targeting Antigravity"
+                        f"{where} must be one of: {', '.join(ANTIGRAVITY_AGENT_MODELS)} when targeting Antigravity"
                     )
 
     script_runtime = plan.get("script_runtime")
@@ -141,9 +139,7 @@ def check_scripts(scripts: list[dict[str, Any]] | None) -> set[str]:
         names.add(name)
         runtime = item.get("runtime", DEFAULT_SCRIPT_RUNTIME)
         if runtime not in SCRIPT_RUNTIMES:
-            raise WorkflowError(
-                f"script '{name}' runtime must be one of: {', '.join(SCRIPT_RUNTIMES)}"
-            )
+            raise WorkflowError(f"script '{name}' runtime must be one of: {', '.join(SCRIPT_RUNTIMES)}")
         for schema_key in ("input_schema", "output_schema"):
             schema = item.get(schema_key)
             if schema is not None and not isinstance(schema, dict):
@@ -237,9 +233,7 @@ def check_sop_sources(sources: Any) -> None:
             raise WorkflowError(f"sop source '{entry.get('path')}' must have a 64-char lowercase hex 'sha256'")
         kind = entry.get("kind")
         if kind not in SOP_SOURCE_KINDS:
-            raise WorkflowError(
-                f"sop source '{entry.get('path')}' kind must be one of: {', '.join(SOP_SOURCE_KINDS)}"
-            )
+            raise WorkflowError(f"sop source '{entry.get('path')}' kind must be one of: {', '.join(SOP_SOURCE_KINDS)}")
 
 
 def check_safe_relative_file(value: Any, field: str) -> None:
@@ -249,13 +243,7 @@ def check_safe_relative_file(value: Any, field: str) -> None:
     posix_path = PurePosixPath(portable)
     win_path = PureWindowsPath(value)
     path = Path(portable)
-    if (
-        path.is_absolute()
-        or posix_path.is_absolute()
-        or win_path.is_absolute()
-        or win_path.drive
-        or ".." in path.parts
-    ):
+    if path.is_absolute() or posix_path.is_absolute() or win_path.is_absolute() or win_path.drive or ".." in path.parts:
         raise WorkflowError(f"'{field}' ('{value}') must be a safe relative path inside the project")
 
 
@@ -340,9 +328,7 @@ def check_sop(sop: dict[str, Any] | None, *, allow_mapping: bool = True) -> set[
                 raise WorkflowError(f"SOP step '{step_id}' 'mapping' must be a mapping")
             unsupported = sorted(set(mapping) - set(_SOP_MAPPING_KEYS))
             if unsupported:
-                raise WorkflowError(
-                    f"SOP step '{step_id}' mapping has unsupported key(s): {', '.join(unsupported)}"
-                )
+                raise WorkflowError(f"SOP step '{step_id}' mapping has unsupported key(s): {', '.join(unsupported)}")
             for key, names in mapping.items():
                 if names is not None:
                     _check_string_list(names, f"sop.steps[{step_id}].mapping.{key}")
@@ -361,6 +347,4 @@ def check_sop_steps_refs(plan: dict[str, Any], sop_step_ids: set[str]) -> None:
             if sop_step_ids:
                 unknown = [ref for ref in refs if ref not in sop_step_ids]
                 if unknown:
-                    raise WorkflowError(
-                        f"{section} '{name}' references unknown sop_steps: {', '.join(unknown)}"
-                    )
+                    raise WorkflowError(f"{section} '{name}' references unknown sop_steps: {', '.join(unknown)}")

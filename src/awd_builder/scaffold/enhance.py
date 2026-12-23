@@ -26,6 +26,7 @@ from ..plan.exclusions import (
     workflow_sync_exclusions,
 )
 from ..plan.loader import load_blueprint, load_plan, resolve_blueprint_file, resolve_plan_file
+from ..plan.model import resolve_generator_model
 from ..plan.validation import validate_blueprint, validate_plan
 from ..sync.engine import ensure_canonical_layout, sync_workflow
 from ..sync.enhance import enhance_canonical_files, enhance_component
@@ -99,7 +100,7 @@ def classify_enhancement_scope(
         target,
         write=False,
         timeout=INTERVIEW_TIMEOUT_SECONDS,
-        model=plan.get("model"),
+        model=resolve_generator_model(plan),
     )
     if code != 0:
         detail = (stderr or stdout).strip()[-800:]
@@ -236,7 +237,7 @@ def enhance_workflow(
     else:
         old_plan = load_plan(plan_path)
         generator = workflow_generator(old_plan)
-        model = old_plan.get("model")
+        model = resolve_generator_model(old_plan)
     ensure_canonical_layout(root, dry_run=dry_run, exclusions=workflow_sync_exclusions(old_plan))
 
     target_files: list[str] = []
@@ -308,7 +309,9 @@ def enhance_workflow(
             if plan_diff:
                 output_fn(plan_diff)
             if not _confirm(
-                f"Apply incremental changes to {plan_path.name} and canonical files?", approve=approve, input_fn=input_fn
+                f"Apply incremental changes to {plan_path.name} and canonical files?",
+                approve=approve,
+                input_fn=input_fn,
             ):
                 output_fn(f"Updated {bp_path.name} only; {plan_path.name} was left unchanged.")
                 return
@@ -353,7 +356,9 @@ def enhance_workflow(
         plan_diff = unified_diff_text(current_plan_yaml, proposed_plan_yaml, plan_path.name)
         if plan_diff:
             output_fn(plan_diff)
-        if not _confirm(f"Apply changes to {plan_path.name} and reconcile canonical files?", approve=approve, input_fn=input_fn):
+        if not _confirm(
+            f"Apply changes to {plan_path.name} and reconcile canonical files?", approve=approve, input_fn=input_fn
+        ):
             output_fn("Enhancement cancelled; no files were changed.")
             return
         try:

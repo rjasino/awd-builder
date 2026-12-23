@@ -21,7 +21,7 @@ from .prompts import print_step
 
 SPECKIT_PACKAGE = "specify-cli"
 SPECKIT_EXTENSIONS = ("assess", "bug")
-INTEGRATION_ROW = re.compile(r"^│\s*([a-z0-9][a-z0-9-]*)\s*│")
+INTEGRATION_ROW = re.compile(r"^[│|]\s*([a-z0-9][a-z0-9-]*)\s*[│|]")
 UV_BIN_DIR = Path.home() / ".local" / "bin"
 UV_INSTALL_COMMAND = (
     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://astral.sh/uv/install.ps1 | iex"]
@@ -106,7 +106,7 @@ def json_output(args, cwd):
         raise WorkflowError(f"Spec Kit returned invalid JSON for {' '.join(args)}") from error
 
 
-def ensure_tools(dry_run):
+def ensure_tools(dry_run, *, install_uv=False):
     """Ensure uv and specify-cli are installed and on PATH."""
     print_step("Tools")
     if shutil.which("uv"):
@@ -115,6 +115,12 @@ def ensure_tools(dry_run):
     elif dry_run:
         print("  would install uv with the official installer")
         uv = "uv"
+    elif not install_uv:
+        raise WorkflowError(
+            "uv is not installed on PATH; install uv manually "
+            "(https://docs.astral.sh/uv/getting-started/installation/) "
+            "or rerun with --install-uv to run the official installer"
+        )
     else:
         print("  installing uv with the official installer ...", flush=True)
         run_checked(UV_INSTALL_COMMAND, Path.cwd())
@@ -139,7 +145,10 @@ def supported_integrations():
         (Path(temp_dir) / ".specify").mkdir()
         output = run_checked([find_executable("specify"), "integration", "list"], Path(temp_dir)).stdout
     keys = [match.group(1) for match in map(INTEGRATION_ROW.match, output.splitlines()) if match]
-    return [key for key in keys if key != "none"]
+    supported = [key for key in keys if key != "none"]
+    if not supported:
+        raise WorkflowError("could not parse any supported integrations from 'specify integration list'")
+    return supported
 
 
 def check_integration(integrations, dry_run):
@@ -248,9 +257,9 @@ def setup_speckit(integrations, extensions, target, dry_run):
             run_speckit(specify, ["integration", "use", integration], target, dry_run)
 
 
-def scaffold_app(plan, target, dry_run):
+def scaffold_app(plan, target, dry_run, *, install_uv=False):
     """Run the full Spec Kit application scaffold and sync harnesses."""
-    ensure_tools(dry_run)
+    ensure_tools(dry_run, install_uv=install_uv)
     integrations = app_integration_keys(plan)
     check_integration(integrations, dry_run)
     create_folders(plan, target, dry_run)

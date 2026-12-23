@@ -1,120 +1,99 @@
-# awd-builder: Improvement Opportunities and Restructuring Notes
+# awd-builder: Improvement Opportunities (aligned to v0.5.4)
 
-Companion to [architecture.md](architecture.md). Everything here was found by reading the code at version `0.2.2`; items marked **(verified)** were also confirmed by running or grepping the code. Nothing has been changed yet; this is a backlog to prioritize.
+Companion to [architecture.md](architecture.md). This backlog was re-validated against the code at version `0.5.4` (commit `149daeb`). The original notes were written at `0.2.2`; since then `lib.py`, `sync.py`, `evals.py` and `scaffold.py` were split into packages (`cli/`, `core/`, `plan/`, `scaffold/`, `sync/`, `evals/`), and several findings were fixed or became obsolete.
 
-Priority legend: **P1** = incorrect or misleading today, **P2** = structural debt that slows change, **P3** = polish.
-
----
-
-## 1. Correctness and stale content
-
-| # | Pri | Finding | Where | Suggested fix |
-| --- | --- | --- | --- | --- |
-| 1 | P1 | **Dead branch (verified).** `_generated_fallback_skill_names` checks `parts[:2] == CANONICAL_SKILLS.parts`, but `CANONICAL_SKILLS` has 3 parts (`.awd-builder/canonical/skills`), and `len(parts) == 4` could never match a `SKILL.md` path at that depth. The manifest never records fallback skills under the canonical root anyway (they go to `.agents/skills/`). Fallbacks are only caught by the second loop, which derives names from current agents/commands. Fallbacks left over from a **deleted** agent/command are therefore not recognized. | `evals.py:109-132` | Look for `awd-agent-*`/`awd-command-*` paths in the manifest under `.agents/skills/` (or simply by name prefix), and add a test for a removed component. |
-| 2 | P1 | **README and bundled docs still describe the old layout.** README says canonical files live in `.agents/agents`, `.agents/skills`, `.agents/commands` in several places (quick start, output-locations paragraph, `enhance` example `--file .agents/agents/planner.md`, eval init). The code uses `.awd-builder/canonical/...` (`.agents/` is only a legacy source and an output dir). The same stale paths are in `skills/eval-creator/SKILL.md` (Inputs/Steps) and `templates/workflow-plan.template.yaml` comments. The eval-creator skill is what the generator reads, so this can mislead it. | `README.md`, `skills/eval-creator/SKILL.md`, `templates/workflow-plan.template.yaml` | Replace with `.awd-builder/canonical/...`. Consider generating path text from `lib.CANONICAL_*` constants or adding a test that greps assets for stale paths. |
-| 3 | P2 | Package docstring says "Scaffold Claude Code and OpenCode workflows"; `pyproject` and `cli.py` descriptions already list more. README prerequisites say the generator is "Claude Code or OpenCode" but Codex and Antigravity are supported. | `__init__.py`, `README.md` | Align wording; single source of truth for the harness list. |
-| 4 | P2 | `docs/` is in `.gitignore` (together with `.agents`). Anything written to `docs/` (including this documentation, `plan.md`, `plans/`, `reports/`) is **untracked** and will not be committed. | `.gitignore` | Decide whether `docs/` should be versioned; if yes, drop the ignore rule. |
-| 5 | P2 | `enhance` and `scaffold` run the generator in the **real project directory with write access**, and the "edit exactly one file" rule is only a prompt instruction. Other files can be modified silently. (`evals init`/`diagnose` already use an isolated temp workspace.) | `enhance.py`, `scaffold.py` | Snapshot-and-diff the tree after the call (or run in a temp workspace and copy back the one file), fail if anything else changed. |
-| 6 | P3 | `app.supported_integrations` parses the `specify integration list` table by regex on box-drawing characters (`│`). Any output format change in Spec Kit breaks it. | `app.py:29,135` | Prefer a `--json` mode if available; otherwise add a clear error when zero rows parse. |
-| 7 | P3 | Route exclusion is checked twice per component (by file stem and by frontmatter name) in several places. | `evals.py`, `sync.py` | One helper `component_routes(kind, path)` returning the candidate IDs. |
+Priority: **P1** = incorrect or misleading today, **P2** = structural debt, **P3** = polish.
+Status: **Open**, **Partial**, **Done** (kept for history, nothing to do), **Dropped**.
 
 ---
 
-## 2. Dead or redundant code (all verified by grep)
+## 1. Status of the original findings
 
-- `scaffold.EXTERNAL_SKILLS` is an unused alias of `DEFAULT_EXTERNAL_SKILLS`.
-- `scaffold.item_path(kind, name, tool)`: the `tool` parameter is unused (always called with `None`); `build_prompt(..., tool_name=None, ...)` also ignores `tool_name`.
-- `scaffold.AGENT_FORMAT_HINTS` is a dict with a single key (`"canonical"`); it can be a constant string.
-- `lib.is_eval_route_excluded` is a pure alias of `is_route_excluded`.
-- `lib.run_codex_eval` duplicates the Codex branch of `run_agent`, differing only in always being read-only without a model argument. `evals.run_eval_harness` then special-cases Codex only to call it. `run_agent(..., write=False, model=None)` already produces the same command.
-- `lib.run_agent` treats everything that is not `claude-code`/`codex`/`antigravity` as OpenCode through fall-through; adding a generator silently inherits the OpenCode command line.
-- `lib.TOOLS["codex"|"antigravity"]` reuse the legacy `.agents/*` paths for `agents_dir`/`commands_dir`/`skills_dir`; `scaffold` creates those folders in the project even though canonical files do not live there.
+| # | Original finding | Status | Notes |
+| --- | --- | --- | --- |
+| 1 | Dead branch in fallback-skill detection | **Open (P1)** | Moved to `evals/components.py:47` (`generated_fallback_skill_names`). The manifest loop is still dead (`parts[:2] == CANONICAL_SKILLS.parts`, `len(parts) == 4`). Fallbacks of deleted agents/commands are still missed. |
+| 2 | README / bundled docs use old `.agents/...` canonical paths | **Partial (P1)** | README is fixed (remaining `.agents/` mentions are correct output paths). Still stale: `resources/skills/eval-creator/SKILL.md` lines 15 and 20, and a comment in `resources/templates/workflow-plan.template.yaml:39` (verify wording). |
+| 3 | Package docstring / README harness list outdated | **Partial (P2)** | `__init__.py` still says "Claude Code and OpenCode". `pyproject.toml` description is current (adds Cursor, Pi, Copilot). README prerequisites no longer have the old wording. |
+| 4 | `docs/` in `.gitignore` | **Done** | `.gitignore` now ignores only `.agents` and `.specify/*`. |
+| 5 | `enhance`/`scaffold` write to real project with only a prompt-level guard | **Partial (P2)** | `enhance` now shows a diff and asks before writing the blueprint/plan. `scaffold` generation (`scaffold/workflow.py`, `AGENT_TIMEOUT=900`) still runs with `write=True` in the real directory without a post-run changed-files check. `reconcile.py` uses a temp dir only for part of the flow. |
+| 6 | `supported_integrations` parses a box-drawing table by regex | **Open (P3)** | `scaffold/app.py:136` still uses `INTEGRATION_ROW`. It returns an empty list silently, so the error message lists no supported keys. |
+| 7 | Route exclusion checked twice per component | **Open (P3)** | `evals/components.py:83-101` still checks stem and frontmatter name separately. |
 
----
+## 2. Dead or redundant code (re-verified)
 
-## 3. Structural issues and proposed restructuring
-
-### 3.1 Split the three oversized modules
-
-| Module | Mixed responsibilities today | Proposed split |
+| Item | Status | Location |
 | --- | --- | --- |
-| `evals.py` (1095 lines) | CLI parsing, canonical inventory, temp-workspace isolation, prompts, routing execution, results JSON, Markdown rendering, failure analysis, drift detection | `evals/` package: `inventory.py` (catalog + fallback aliases), `workspace.py` (isolation), `cases.py` (`load_cases`, `parse_route`), `runner.py` (`_execute_routing_cases`), `report.py` (`save_results`, `save_summary`, drift), `diagnose.py`, `cli.py` (`register`, `init`, `run`, `diagnose`) |
-| `sync.py` (757 lines) | Markdown/YAML/TOML serialization, override loading and validation, per-harness output mapping, active-harness policy, manifest I/O, legacy migration, conflict detection, CLI | `sync/` package: `formats.py` (frontmatter, TOML), `overrides.py` (read + validate), `harnesses/` (one module per harness), `manifest.py`, `migrate.py`, `engine.py` (`build_outputs`, `sync_workflow`), `cli.py` |
-| `lib.py` (541 lines) | Constants, plan validation, route exclusion, state file, gitignore, subprocess runners | `constants.py`, `plan.py` (validation + accessors), `state.py`, `runner.py` (`run_agent`, `run_checked`, `find_executable`), `errors.py`; keep `lib.py` as a re-export shim during migration |
+| `EXTERNAL_SKILLS` alias | Open | `scaffold/workflow.py:45`, re-exported in `scaffold/__init__.py` |
+| `item_path(kind, name, tool)` unused `tool` | Open | `scaffold/prompts.py:26` |
+| `build_prompt(..., tool_name=None)` unused | Open | `scaffold/prompts.py:114` |
+| `AGENT_FORMAT_HINTS` single-key dict | Open | `scaffold/prompts.py:15` |
+| `is_eval_route_excluded` alias of `is_route_excluded` | Open | `plan/exclusions.py:118`, used in `evals/` |
+| `run_codex_eval` duplicates Codex branch of `run_agent` | Open | `core/process.py:145`, `evals/runner.py:58` |
+| `run_agent` falls through to OpenCode for unknown tools | Open | `core/process.py:55-125` |
+| `TOOLS[codex/antigravity]` reuse legacy `.agents/*` dirs | Open (verify) | `core/constants.py` |
+| New: `lib.py`, `app.py`, `overrides.py`, `switch.py`, `enhance.py` are re-export shims (`sync/__init__.py` re-exports private names `_markdown_parts`, `_load_manifest`, `_component_name`) | Open | top-level shims |
 
-Splitting also removes the cross-module reach into private names: `evals` and `overrides` import `sync._markdown_parts`, `_component_name`, `_load_manifest`. Make those a public `canonical`/`formats` API.
+## 3. Structural proposals: what is done and what remains
 
-### 3.2 Harness adapters instead of `if harness == ...` chains
+| Area | Status |
+| --- | --- |
+| 3.1 Split oversized modules | **Mostly done.** `evals/`, `sync/`, `core/`, `plan/` exist. Largest now: `scaffold/interview.py` (446), `scaffold/scripts.py` (447), `scaffold/enhance.py` (443), `evals/workflows.py` (396), `plan/validation.py` (367). Remaining: drop shims (see §2), make sync helpers public. |
+| 3.2 Harness adapters | **Open.** `sync/outputs.py` still branches on harness name; `AGENTS_DIR_HARNESSES`, `HARNESS_HINTS`, `HARNESS_ALIASES` etc. are still hand-maintained. `core/harnesses.py` and `sync/capabilities.py` are a partial step. |
+| 3.3 Typed `Component` model | **Open.** No dataclasses in the package; components are still dicts re-parsed per call. |
+| 3.4 Plan handling | **Open.** App vs workflow plan still chosen by file name `== APP_PLAN_FILE` in `cli/commands/sync.py:24`, `cli/commands/switch.py:33`, `sync/__init__.py:34`. `plan["model"]` still means generator model. `plan/loader.py` exists but has no normalized `Plan` object. |
+| 3.5 Reporter / logging | **Open.** Direct `print`; `evals/runner.py:142` still uses `redirect_stdout`. |
+| 3.6 Error handling | **Open.** `except WorkflowError` repeated ~7 times in `cli/commands/*` plus `scaffold/__init__.py`, `evals/workflows.py`, `app.py`. |
+| 3.7 Robustness | Antigravity prompt via argv: **Done** (now stdin `stream-json`). `uv` auto-install via `irm | iex` / `curl | sh`: **Open** (`scaffold/app.py:26,120`, no confirmation flag). Sequential scaffold generation: **Open** (`scaffold/workflow.py:68,138`). |
 
-`_agent_output`, `_command_output`, `_skill_outputs` and `build_outputs` each switch on harness name, and policy about the shared `.agents/` directory is scattered across `build_outputs` (several `if harness in (...) and not is_active_agents` branches). Adding a harness touches at least six places (see "Where to change things" in the architecture doc).
+## 4. Test and tooling gaps
 
-Proposed: a small adapter interface per harness, for example
-
-```python
-class HarnessAdapter:
-    name: str
-    uses_shared_agents_dir: bool
-    def agent(self, component, overrides) -> Output | None: ...
-    def command(self, component) -> Output | None: ...
-    def skills_root(self) -> Path | None: ...
-    def validate_overrides(self, overrides, path) -> None: ...
-    def starter_override_hints(self) -> tuple[str, ...]: ...      # replaces overrides.HARNESS_HINTS
-    def warnings(self, component_kind, component) -> list[str]: ...
-```
-
-`Output` carries destination, bytes, and flags (`fallback`, `needs_active_agents`) so the "active harness" filter becomes one generic rule in the engine rather than special cases. The registries `TOOLS`, `HARNESS_NAMES`, `WORKFLOW_HARNESS_NAMES`, `EVAL_HARNESS_NAMES`, `AGENTS_DIR_HARNESSES`, `HARNESS_ALIASES`, `SPEC_KIT_INTEGRATIONS`, and `HARNESS_HINTS` can then be derived from adapter metadata instead of being kept in sync by hand across `lib.py`, `sync.py` and `overrides.py`.
-
-Likewise a `Generator` abstraction would replace the `run_agent` if-chain (claude/codex/antigravity/opencode), including the Antigravity JSON unwrapping.
-
-### 3.3 Introduce a typed component model
-
-Components are loosely-typed dicts (`{"kind", "name", "description", "path"}`) and are re-parsed from disk in several places (`sync._agent_overrides` parses the source only to get its name; `evals` re-parses; `enhance`/`overrides` have their own lookup). A single `Component` dataclass plus `load_canonical_components(target)` shared by sync, evals, overrides and enhance would remove duplicated scanning/exclusion logic and the per-call YAML reads (the same file is parsed repeatedly per harness in `build_outputs`).
-
-### 3.4 Plan handling
-
-- Workflow plan vs app plan is chosen by comparing the **file name** to `app-workflow-plan.yaml` in both `sync.run` and `switch.run`. Prefer an explicit field (or a plan-loader function returning a common `Plan` object with `harnesses`, `exclusions`, `generator`) so renamed plan files work and the two lazy imports of `app` can go away.
-- Legacy fields (`tool`, `integration`) are handled inline in several accessors; isolate them in a normalization step run once at load time (plan -> normalized plan), then validate the normalized shape.
-- Validation is imperative and spread across `validate_plan` plus helper functions. Consider a schema (e.g. dataclasses with explicit validators) so templates, README and validation share one definition of allowed fields.
-- `plan["model"]` means "generator model", while agent-level `model` is a harness model; the same word with two meanings caused several special cases (OpenCode vs Antigravity formats). Consider renaming to `generator_model` with backward compatibility.
-
-### 3.5 Output and logging
-
-All modules `print` directly; `evals.eval_runtime_workspace` suppresses sync output with `redirect_stdout`, and tests capture stdout. A tiny reporter (`info`, `warn`, `step`) injected into commands would make output testable and quiet-able, and remove the stdout-redirect hack.
-
-### 3.6 Error handling and exit codes
-
-Every `run`/`init` repeats `try: ... except WorkflowError as e: print(f"error: {e}", file=sys.stderr); return 2`. A decorator or a single dispatcher in `cli.main` could own this. `evals run` has several early returns each printing the same error pattern.
-
-### 3.7 Cross-platform and robustness
-
-- `app.UV_INSTALL_COMMAND` pipes a remote script to a shell (`irm ... | iex`, `curl ... | sh`) automatically when `uv` is missing. This is convenient but worth gating behind a confirmation flag.
-- Prompts for the OpenCode runner go through a temp file, others through stdin or argv. The Antigravity runner passes the whole prompt as an argv element, which can hit OS command-line length limits for large catalogs (Windows ~32k chars). Prefer stdin/file if `agy` supports it.
-- `scaffold` generates components **sequentially** with a 900 s timeout each; large plans are slow. Independent components could be generated concurrently (agents/skills/commands are independent files).
+- Suite is now 35 test files in `tests/{cli,core,evals,plan,scaffold,sync}`. (Original count of 99 tests is outdated; re-run `python -m unittest discover -s tests` to get the current number.)
+- **Done:** ruff configured in `pyproject.toml` (`[tool.ruff]`, dev dependency); entrypoint tests (`cli/test_entrypoints.py`); `scaffold/test_app.py` exists.
+- **Open:** regression test for stale fallback skill of a removed component; `validate_plan` negative cases for `folders` and duplicate names; `ensure_gitignore_rules` variants (CRLF, no leading slash); Spec Kit table parser edge cases; `scripts/install.py` untested; no type checking (mypy/pyright) config; ruff has no `select` rules beyond defaults and target is `py39`.
 
 ---
 
-## 4. Test coverage gaps
+## 5. Itemized to-do list
 
-The suite is healthy (99 tests, all passing, CLIs mocked) but skews toward evals and sync. Areas with little or no direct coverage found by reading the test names:
+Do these in order; run `python -m unittest discover -s tests` and `ruff check` after each.
 
-- Dead-branch scenario in finding #1 (stale fallback skill for a removed component).
-- `validate_plan` negative cases for `folders` (absolute / `..` paths) and for duplicate names across kinds.
-- `ensure_gitignore_rules` variants (CRLF files, rule present without leading slash) beyond the basic idempotence test.
-- `app` legacy `integration:` plans and the Spec Kit table parser (`supported_integrations`).
-- `scripts/install.py` (no tests).
-- No end-to-end test that runs the installed console script via `python -m awd_builder`.
-- No lint/type-check configuration (`pyproject.toml` has no ruff/mypy/pytest settings). Adding `ruff` and type hints would pay off most in `sync.py`/`lib.py`.
+### Phase A: correctness and stale content (P1)
+- [x] **A1.** Fix `generated_fallback_skill_names` in `evals/components.py`: derive names from manifest entries under `.agents/skills/awd-agent-*` / `awd-command-*` (path parts `[.agents, skills, <name>, SKILL.md]`), not `CANONICAL_SKILLS`.
+- [x] **A2.** Add regression test in `tests/evals/test_evals.py`: manifest lists a fallback for a deleted agent/command; it must not be treated as canonical skill.
+- [x] **A3.** Update `src/awd_builder/resources/skills/eval-creator/SKILL.md` (lines 15, 20) to `.awd-builder/canonical/{agents,skills,commands}`; verified `src/awd_builder/resources/templates/workflow-plan.template.yaml:39` is already correct (output path).
+- [x] **A4.** Add a test in `tests/test_package_data.py` that fails if bundled resources reference legacy `.agents/agents|commands` as canonical sources.
+
+### Phase B: wording and dead code (P2/P3), implemented in 69890f2
+- [x] **B1.** Update `__init__.py` docstring to the full harness list (ideally built from `core/constants.py`).
+- [x] **B2.** Remove `EXTERNAL_SKILLS`, `AGENT_FORMAT_HINTS` dict (use a string constant), and unused `tool`/`tool_name` parameters in `scaffold/prompts.py`; update callers and `scaffold/__init__.py` exports.
+- [x] **B3.** Replace `is_eval_route_excluded` with `is_route_excluded`; remove from `lib.py`.
+- [x] **B4.** Remove `run_codex_eval`; call `run_agent(..., write=False, model=None)` from `evals/runner.py`; confirm the resulting Codex command matches (add a test).
+- [x] **B5.** Make `run_agent` raise on unknown tool names instead of falling through to OpenCode.
+- [x] **B6.** Add helper `component_routes(kind, path)` and use it in `evals/components.py` and `sync/`.
+- [x] **B7.** Decide whether to keep top-level shims (`lib.py`, `app.py`, `overrides.py`, `switch.py`, `enhance.py`); if removing, migrate imports and tests, and expose `markdown_parts`, `component_name`, `load_manifest` publicly instead of the underscore aliases.
+
+### Phase C: safety and robustness (P2), implemented in 1d4c014 (C4 optional, still open)
+- [x] **C1.** `scaffold`: snapshot the tree before/after each generator call (or generate in a temp workspace and copy back the target file); fail or warn if files outside the expected path changed.
+- [x] **C2.** Gate automatic `uv` installation behind a flag or confirmation (`scaffold/app.py`); keep `--dry-run` text.
+- [x] **C3.** `supported_integrations`: raises a clear error when zero rows parse (done). Machine-readable output was not adopted; the box-drawing regex parser remains.
+- [ ] **C4.** (Optional) Generate independent components concurrently in `scaffold/workflow.py` with a worker limit and ordered output (requires isolating `_snapshot_tree` per worker or checking combined expected paths at batch end).
+
+### Phase D: structural refactors (P2, larger)
+- [x] **D1.** Introduce a `Component` dataclass and one shared `load_canonical_components(target)` used by `sync`, `evals`, `overrides`, `enhance`.
+- [x] **D2.** Harness adapter interface; derive `AGENTS_DIR_HARNESSES`, `HARNESS_HINTS`, aliases and Spec Kit mapping from adapter metadata; migrate one harness at a time.
+- [x] **D3.** Plan normalization: single loader returning a normalized `Plan` (kind, harnesses, exclusions, generator); stop selecting plan type by file name; isolate legacy `tool`/`integration` handling.
+- [x] **D4.** Rename plan `model` to `generator_model` with backward compatibility (note `evals/report.py` and `evals/workflows.py` already emit `generator_model`).
+- [x] **D5.** Single error-handling dispatcher in `cli/main.py` replacing repeated `except WorkflowError` blocks.
+- [x] **D6.** Small reporter (`info`/`warn`/`step`) to replace `print` and the `redirect_stdout` hack in `evals/runner.py`.
+- [ ] **D7.** *(Deferred — out of scope for Phase D)* Break up the largest scaffold modules (`interview.py`: 403 lines, `scripts.py`: 391 lines, `enhance.py`: 407 lines) only if they keep growing.
+
+### Phase E: tests and tooling (P3)
+- [x] **E1.** Add missing tests: `validate_plan` folders (absolute, `..`) and duplicate names across kinds; `ensure_gitignore_rules` CRLF/no-slash variants; integration-table parser; `scripts/install.py`.
+- [x] **E2.** Add pytest/mypy (or pyright) settings to `pyproject.toml`; extend ruff `select` (e.g. `E,F,I,B,UP`).
+- [x] **E3.** Update [architecture.md](architecture.md) after Phases B and D so its "Where to change things" section matches the new layout.
 
 ---
 
-## 5. Suggested order of work
+## 6. Notes on verification
 
-1. Fix stale docs/paths (#2, #3) and decide on `docs/` ignore (#4): cheap, removes misleading guidance for both users and generator agents.
-2. Remove dead code (section 2) and fix the fallback-skill detection bug (#1) with a regression test.
-3. Make `sync`'s helpers public and extract `formats`/`manifest`/`migrate` modules (no behavior change, mostly moves).
-4. Introduce `Component` dataclass and shared canonical loader (3.3).
-5. Introduce harness adapters (3.2) one harness at a time; keep tests green after each.
-6. Split `evals.py` (3.1) and unify the runner (`run_codex_eval` removal, generator abstraction).
-7. Plan normalization/schema (3.4) and reporter/error decorator (3.5, 3.6).
-
-Run `python -m unittest discover -s tests` after every step; the existing tests pin most output formats, which makes the adapter refactor relatively safe.
+Verified by reading and grepping the `0.5.4` tree. Not re-verified: `TOOLS[...]` legacy directory usage, the exact wording of the template comment (A3), and the current passing test count (the test run was started but its summary was not captured).

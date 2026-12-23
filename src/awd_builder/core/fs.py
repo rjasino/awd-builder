@@ -33,19 +33,14 @@ def ensure_gitignore_rules(target, rules_with_comments):
     """Add ignore rules to .gitignore without replacing existing project rules."""
     path = Path(target) / ".gitignore"
     existing = path.read_text(encoding="utf-8") if path.exists() else ""
-    existing_rules = {line.strip() for line in existing.splitlines()}
+    existing_rules = {line.strip().strip("/") for line in existing.splitlines() if line.strip()}
     additions = []
     for comment, rule in rules_with_comments:
-        variants = (
-            rule,
-            rule.rstrip("/"),
-            rule.lstrip("/"),
-            rule.lstrip("/").rstrip("/"),
-        )
-        if any(variant in existing_rules for variant in variants):
+        normalized = rule.strip("/")
+        if normalized in existing_rules:
             continue
         additions.append(f"{comment}\n{rule}\n")
-        existing_rules.add(rule)
+        existing_rules.add(normalized)
     if not additions:
         return False
     separator = "" if not existing or existing.endswith(("\n", "\r")) else "\n"

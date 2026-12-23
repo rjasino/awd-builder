@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -6,7 +7,9 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from awd_builder.lib import (
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+from awd_builder.core.constants import (  # noqa: E402
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
@@ -14,9 +17,9 @@ from awd_builder.lib import (
     MEMORY_GITIGNORE,
     MEMORY_SKILL_NAME,
     TOOLS,
-    WorkflowError,
 )
-from awd_builder.scaffold import (
+from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.scaffold import (  # noqa: E402
     build_prompt,
     ensure_gitignore,
     install_memory_files,
@@ -92,7 +95,6 @@ class MemoryScaffoldTests(unittest.TestCase):
         prompt, _ = build_prompt(
             "agent",
             {"name": "planner", "description": "Plans work", "instructions": "Make a plan."},
-            "claude-code",
         )
         self.assertIn("workflow-memory", prompt)
         self.assertIn("workflow-memory", prompt)
@@ -101,13 +103,12 @@ class MemoryScaffoldTests(unittest.TestCase):
 
     def test_agent_prompt_only_uses_an_explicit_agent_model(self):
         item = {"name": "planner", "description": "Plans work", "instructions": "Make a plan."}
-        prompt, _ = build_prompt("agent", item, "opencode")
+        prompt, _ = build_prompt("agent", item)
         self.assertNotIn("`model` frontmatter", prompt)
 
         prompt, _ = build_prompt(
             "agent",
             item,
-            "opencode",
             "opencode-go/claude-haiku-5-5",
         )
         self.assertIn(
@@ -123,9 +124,7 @@ class MemoryScaffoldTests(unittest.TestCase):
                 "generator": "opencode",
                 "harnesses": ["opencode"],
                 "model": "opencode-go/claude-haiku-5-5",
-                "agents": [
-                    {"name": "planner", "description": "Plans work", "instructions": "Make a plan."}
-                ],
+                "agents": [{"name": "planner", "description": "Plans work", "instructions": "Make a plan."}],
             }
 
             with redirect_stdout(StringIO()) as output:
@@ -134,9 +133,9 @@ class MemoryScaffoldTests(unittest.TestCase):
             self.assertNotIn("`model` frontmatter", output.getvalue())
 
     def test_bundled_skill_and_command_cover_all_memory_operations(self):
-        skill = (Path(__file__).resolve().parents[2] / "src/awd_builder/resources/skills/workflow-memory/SKILL.md").read_text(
-            encoding="utf-8"
-        )
+        skill = (
+            Path(__file__).resolve().parents[2] / "src/awd_builder/resources/skills/workflow-memory/SKILL.md"
+        ).read_text(encoding="utf-8")
         command = (Path(__file__).resolve().parents[2] / "src/awd_builder/resources/commands/memory.md").read_text(
             encoding="utf-8"
         )
@@ -171,7 +170,7 @@ class MemoryScaffoldTests(unittest.TestCase):
             for external_skill in ("skill-creator", "command-creator"):
                 (target / tool["skills_dir"] / external_skill).mkdir(parents=True)
 
-            eval_file = target / TOOLS["opencode"]["skills_dir"] / "eval-creator" / "SKILL.md"
+            eval_file = target / CANONICAL_SKILLS / "eval-creator" / "SKILL.md"
             eval_file.parent.mkdir(parents=True)
             eval_file.write_text("customized eval skill", encoding="utf-8")
 
@@ -193,7 +192,7 @@ class MemoryScaffoldTests(unittest.TestCase):
 
             def generate_component(_tool_name, prompt, cwd, **_kwargs):
                 rel_path = next(
-                    line[len("Write exactly one file: "):]
+                    line[len("Write exactly one file: ") :]
                     for line in prompt.splitlines()
                     if line.startswith("Write exactly one file: ")
                 )
@@ -202,10 +201,12 @@ class MemoryScaffoldTests(unittest.TestCase):
                 destination.write_text("generated\n", encoding="utf-8")
                 return 0, "", ""
 
-            with patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as run_agent, \
-                    patch("awd_builder.scaffold.workflow.find_executable") as find_executable, \
-                    patch("awd_builder.scaffold.workflow.run_checked") as run_checked, \
-                    redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as run_agent,
+                patch("awd_builder.scaffold.workflow.find_executable") as find_executable,
+                patch("awd_builder.scaffold.workflow.run_checked") as run_checked,
+                redirect_stdout(StringIO()),
+            ):
                 scaffold(plan, target, dry_run=False)
                 scaffold(plan, target, dry_run=False)
 
@@ -239,7 +240,7 @@ class MemoryScaffoldTests(unittest.TestCase):
 
                 def generate_component(tool_name, prompt, cwd, *, _generator=generator, **_kwargs):
                     rel_path = next(
-                        line[len("Write exactly one file: "):]
+                        line[len("Write exactly one file: ") :]
                         for line in prompt.splitlines()
                         if line.startswith("Write exactly one file: ")
                     )
@@ -252,9 +253,11 @@ class MemoryScaffoldTests(unittest.TestCase):
                     self.assertEqual(tool_name, _generator)
                     return 0, "", ""
 
-                with patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as agent, \
-                        patch("awd_builder.scaffold.workflow.sync_workflow") as sync, \
-                        redirect_stdout(StringIO()):
+                with (
+                    patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as agent,
+                    patch("awd_builder.scaffold.workflow.sync_workflow") as sync,
+                    redirect_stdout(StringIO()),
+                ):
                     scaffold(plan, target, dry_run=False)
 
                 agent.assert_called_once()
@@ -265,6 +268,8 @@ class MemoryScaffoldTests(unittest.TestCase):
                     exclusions=("skill/eval-creator", "skill/skill-creator", "skill/command-creator"),
                 )
                 self.assertTrue((target / CANONICAL_AGENTS / "planner.md").is_file())
+                self.assertTrue((target / CANONICAL_SKILLS / "eval-creator" / "SKILL.md").is_file())
+                self.assertFalse((target / ".agents/skills/eval-creator").exists())
 
 
 if __name__ == "__main__":

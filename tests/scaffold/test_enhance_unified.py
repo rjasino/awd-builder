@@ -78,18 +78,28 @@ class UnifiedEnhanceTests(unittest.TestCase):
         self.target = Path(self.temp.name)
         (self.target / ".awd-builder/canonical/agents").mkdir(parents=True)
         reviewer = self.target / ".awd-builder/canonical/agents/reviewer.md"
-        reviewer.write_text("---\nname: reviewer\ndescription: Reviews pull requests\n---\n\nReview code.\n", encoding="utf-8")
+        reviewer.write_text(
+            "---\nname: reviewer\ndescription: Reviews pull requests\n---\n\nReview code.\n", encoding="utf-8"
+        )
         custom = self.target / ".awd-builder/canonical/agents/custom-agent.md"
         custom.write_text("---\nname: custom-agent\ndescription: Custom agent\n---\n\nHand-edited.\n", encoding="utf-8")
 
         manifest = load_canonical_manifest(self.target)
-        record_canonical_file(manifest, ".awd-builder/canonical/agents/reviewer.md", reviewer.read_bytes(), origin="generated")
+        record_canonical_file(
+            manifest, ".awd-builder/canonical/agents/reviewer.md", reviewer.read_bytes(), origin="generated"
+        )
         # Record a different hash so custom-agent is detected as 'customized'
-        record_canonical_file(manifest, ".awd-builder/canonical/agents/custom-agent.md", b"older-content", origin="generated")
+        record_canonical_file(
+            manifest, ".awd-builder/canonical/agents/custom-agent.md", b"older-content", origin="generated"
+        )
         save_canonical_manifest(self.target, manifest)
 
-        (self.target / "blueprint.yaml").write_text(yaml.safe_dump(_sample_blueprint(), sort_keys=False), encoding="utf-8")
-        (self.target / "workflow-plan.yaml").write_text(yaml.safe_dump(_sample_plan(), sort_keys=False), encoding="utf-8")
+        (self.target / "blueprint.yaml").write_text(
+            yaml.safe_dump(_sample_blueprint(), sort_keys=False), encoding="utf-8"
+        )
+        (self.target / "workflow-plan.yaml").write_text(
+            yaml.safe_dump(_sample_plan(), sort_keys=False), encoding="utf-8"
+        )
 
     def tearDown(self):
         self.temp.cleanup()
@@ -108,9 +118,7 @@ class UnifiedEnhanceTests(unittest.TestCase):
     @patch("awd_builder.scaffold.enhance.sync_workflow")
     @patch("awd_builder.scaffold.reconcile.run_agent")
     @patch("awd_builder.scaffold.enhance.run_agent")
-    def test_process_cascade_is_incremental_and_non_destructive(
-        self, mock_run_agent, mock_reconcile_agent, mock_sync
-    ):
+    def test_process_cascade_is_incremental_and_non_destructive(self, mock_run_agent, mock_reconcile_agent, mock_sync):
         updated_bp = _sample_blueprint()
         updated_bp["sop"]["steps"].append(
             {
@@ -144,7 +152,9 @@ class UnifiedEnhanceTests(unittest.TestCase):
                 return (0, yaml.safe_dump(updated_plan, sort_keys=False), "")
             if write:
                 sec_file = Path(target) / ".awd-builder/canonical/agents/security-auditor.md"
-                sec_file.write_text("---\nname: security-auditor\ndescription: Audits security\n---\n\nAudit.\n", encoding="utf-8")
+                sec_file.write_text(
+                    "---\nname: security-auditor\ndescription: Audits security\n---\n\nAudit.\n", encoding="utf-8"
+                )
                 return (0, "", "")
             return (1, "", "unexpected prompt")
 
@@ -161,7 +171,9 @@ class UnifiedEnhanceTests(unittest.TestCase):
 
         # Unaffected canonical files were NOT touched; new agent was created; sync ran once
         self.assertTrue((self.target / ".awd-builder/canonical/agents/security-auditor.md").is_file())
-        self.assertIn("Hand-edited.", (self.target / ".awd-builder/canonical/agents/custom-agent.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            "Hand-edited.", (self.target / ".awd-builder/canonical/agents/custom-agent.md").read_text(encoding="utf-8")
+        )
         mock_sync.assert_called_once()
 
     @patch("awd_builder.scaffold.reconcile.run_agent")
@@ -188,7 +200,9 @@ class UnifiedEnhanceTests(unittest.TestCase):
         )
         mock_run_agent.assert_not_called()
         self.assertTrue((self.target / ".awd-builder/canonical/agents/reviewer.md").is_file())
-        self.assertIn("Hand-edited.", (self.target / ".awd-builder/canonical/agents/custom-agent.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            "Hand-edited.", (self.target / ".awd-builder/canonical/agents/custom-agent.md").read_text(encoding="utf-8")
+        )
         self.assertTrue(any("preserved customized" in m for m in messages))
         self.assertTrue(any("pass --prune to delete" in m for m in messages))
 
@@ -209,13 +223,9 @@ class UnifiedEnhanceTests(unittest.TestCase):
         untracked.write_text("manual content\n", encoding="utf-8")
         old_plan = _sample_plan()
         new_plan = _sample_plan()
-        new_plan["agents"].append(
-            {"name": "new-agent", "description": "New", "instructions": "New instructions."}
-        )
+        new_plan["agents"].append({"name": "new-agent", "description": "New", "instructions": "New instructions."})
 
-        reconcile_canonical_from_plan(
-            self.target, old_plan, new_plan, output_fn=lambda _: None
-        )
+        reconcile_canonical_from_plan(self.target, old_plan, new_plan, output_fn=lambda _: None)
 
         mock_run_agent.assert_not_called()
         self.assertEqual(untracked.read_text(encoding="utf-8"), "manual content\n")
@@ -378,9 +388,7 @@ class UnifiedEnhanceTests(unittest.TestCase):
     @patch("awd_builder.sync.enhance.sync_workflow")
     @patch("awd_builder.sync.enhance.run_agent")
     @patch("awd_builder.scaffold.enhance.classify_enhancement_scope")
-    def test_classifier_selected_untracked_file_is_protected(
-        self, mock_classify, mock_run_agent, mock_sync
-    ):
+    def test_classifier_selected_untracked_file_is_protected(self, mock_classify, mock_run_agent, mock_sync):
         untracked = self.target / ".awd-builder/canonical/agents/selected.md"
         untracked.write_text("manual content\n", encoding="utf-8")
         mock_classify.return_value = (
@@ -404,9 +412,7 @@ class UnifiedEnhanceTests(unittest.TestCase):
 
     @patch("awd_builder.scaffold.enhance.reconcile_canonical_from_plan")
     @patch("awd_builder.scaffold.enhance.run_agent")
-    def test_plan_and_process_sources_roll_back_when_reconciliation_fails(
-        self, mock_run_agent, mock_reconcile
-    ):
+    def test_plan_and_process_sources_roll_back_when_reconciliation_fails(self, mock_run_agent, mock_reconcile):
         updated_bp = _sample_blueprint()
         updated_bp["sop"]["steps"][0]["responsibility"] = "Updated responsibility."
         updated_plan = _sample_plan()
@@ -524,7 +530,16 @@ class UnifiedEnhanceTests(unittest.TestCase):
     @patch("awd_builder.scaffold.enhance.run_agent")
     def test_decline_confirmation_leaves_files_unchanged(self, mock_run_agent, mock_sync):
         updated_plan = _sample_plan()
-        updated_plan["gates"] = [{"name": "pre-check", "kind": "approval", "when": "before", "on_fail": "block", "applies_to": ["agent/reviewer"], "message": "Confirm"}]
+        updated_plan["gates"] = [
+            {
+                "name": "pre-check",
+                "kind": "approval",
+                "when": "before",
+                "on_fail": "block",
+                "applies_to": ["agent/reviewer"],
+                "message": "Confirm",
+            }
+        ]
         mock_run_agent.return_value = (0, yaml.safe_dump(updated_plan, sort_keys=False), "")
 
         before = (self.target / "workflow-plan.yaml").read_text(encoding="utf-8")
@@ -542,9 +557,7 @@ class UnifiedEnhanceTests(unittest.TestCase):
     @patch("awd_builder.scaffold.enhance.sync_workflow")
     @patch("awd_builder.scaffold.reconcile.run_agent")
     @patch("awd_builder.scaffold.enhance.run_agent")
-    def test_process_enhance_extracts_yaml_wrapped_in_plan_prose(
-        self, mock_run_agent, mock_reconcile_agent, mock_sync
-    ):
+    def test_process_enhance_extracts_yaml_wrapped_in_plan_prose(self, mock_run_agent, mock_reconcile_agent, mock_sync):
         updated_bp = _sample_blueprint()
         updated_bp["sop"]["summary"] = "Review, scan, and ship changes."
         bp_yaml = yaml.safe_dump(updated_bp, sort_keys=False)

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from awd_builder.lib import WORKFLOW_HARNESS_NAMES
+from awd_builder.core.constants import WORKFLOW_HARNESS_NAMES
 from awd_builder.sync import build_outputs
 
 GOLDEN_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "golden"

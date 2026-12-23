@@ -4,6 +4,7 @@ import argparse
 import sys
 
 from .. import __version__
+from ..core.errors import WorkflowError
 from .commands import app, blueprint, enhance, evals, overrides, runs, scaffold, switch, sync
 
 
@@ -41,4 +42,8 @@ def main(argv=None):
     ):
         argv.insert(1, "run")
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (WorkflowError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2

@@ -12,12 +12,12 @@ Do not write checks for output quality, style, or the correctness of what an age
 ## Inputs
 
 - `workflow-plan.yaml` in the project root for workflow metadata only (such as the workflow name).
-- Current canonical components under `.agents/agents/`, `.agents/skills/`, and `.agents/commands/`. These are the source of truth for current IDs and descriptions; the component lists in the plan may be stale after direct edits.
+- Current canonical components under `.awd-builder/canonical/agents/`, `.awd-builder/canonical/skills/`, and `.awd-builder/canonical/commands/`. These are the source of truth for current IDs and descriptions; the component lists in the plan may be stale after direct edits.
 - `evals.exclude` in `workflow-plan.yaml` for canonical routes that must not appear in generated cases.
 
 ## Steps
 
-1. Read the workflow name and `evals.exclude` from `workflow-plan.yaml`. Build the current component list from canonical files: agents under `.agents/agents/`, skills in `.agents/skills/**/SKILL.md`, and commands under `.agents/commands/`. Use agent/command frontmatter `name` (or the filename when absent) as their ID. A skill's ID is the directory containing its `SKILL.md`; its frontmatter `name` is only a display name. Use current canonical descriptions, not the plan's component entries. Do not include excluded routes in the catalog or generate cases that route to them.
+1. Read the workflow name and `evals.exclude` from `workflow-plan.yaml`. Build the current component list from canonical files: agents under `.awd-builder/canonical/agents/`, skills in `.awd-builder/canonical/skills/**/SKILL.md`, and commands under `.awd-builder/canonical/commands/`. Use agent/command frontmatter `name` (or the filename when absent) as their ID. A skill's ID is the directory containing its `SKILL.md`; its frontmatter `name` is only a display name. Use current canonical descriptions, not the plan's component entries. Do not include excluded routes in the catalog or generate cases that route to them.
 2. Find overlaps: pairs of agents or skills whose descriptions could both fit the same request.
 3. Write cases in these groups:
    - **Direct** (at least 2 per agent or skill): a request that clearly belongs to that component, phrased the way a user would type it.

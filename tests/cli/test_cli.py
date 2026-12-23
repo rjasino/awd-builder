@@ -49,6 +49,7 @@ class CliDefaultTargetTests(unittest.TestCase):
             self.assertEqual(main(["evals", "my-project", "--harness", "opencode", "--dry-run"]), 0)
 
         self.assertEqual(captured[0].path, "my-project")
+
         self.assertTrue(captured[0].dry_run)
         self.assertEqual(captured[0].harness, "opencode")
 
@@ -66,6 +67,11 @@ class CliDefaultTargetTests(unittest.TestCase):
             self.assertEqual(main(["evals", "diagnose", "my-project"]), 0)
 
         self.assertEqual(captured[0].path, "my-project")
+
+    def test_app_run_install_uv_flag(self):
+        parser = build_parser()
+        self.assertFalse(parser.parse_args(["app", "run"]).install_uv)
+        self.assertTrue(parser.parse_args(["app", "run", "--install-uv"]).install_uv)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,6 @@
 import hashlib
 import json
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 
@@ -20,8 +19,10 @@ from ..core.constants import (
 )
 from ..core.errors import WorkflowError
 from ..core.process import run_agent, validate_eval_harness_installed
+from ..core.report import get_reporter
 from ..plan.exclusions import workflow_eval_exclusions, workflow_generator, workflow_harnesses
 from ..plan.loader import load_plan
+from ..plan.model import resolve_generator_model
 from ..sync.engine import ensure_canonical_layout
 from .analysis import analyze_in_isolation
 from .cases import fallback_route_aliases, load_cases
@@ -61,18 +62,15 @@ Make the prompts realistic and self-contained.
 
 def init(args):
     """Generate routing eval cases for a workflow."""
+    reporter = get_reporter()
     target = Path(args.path).resolve()
     plan_path = (target / args.plan).resolve()
     evals_path = (target / EVAL_FILE).resolve()
-    try:
-        plan = load_plan(plan_path)
-        ensure_canonical_layout(target)
-        inventory = load_canonical_components(target, plan)
-        if evals_path.exists() and not args.force:
-            raise WorkflowError(f"{evals_path} already exists (use --force to overwrite)")
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    plan = load_plan(plan_path)
+    ensure_canonical_layout(target)
+    inventory = load_canonical_components(target, plan)
+    if evals_path.exists() and not args.force:
+        raise WorkflowError(f"{evals_path} already exists (use --force to overwrite)")
 
     generator = workflow_generator(plan)
     eval_creator_rel = f"{TOOLS[generator]['skills_dir']}/eval-creator/SKILL.md"
@@ -87,10 +85,10 @@ def init(args):
         exclusions=format_eval_exclusions(plan),
     )
     if args.dry_run:
-        print(f"Would generate routing evals for '{plan['name']}' with {generator} in {target}")
-        print("(dry run: no agent call or files changed)")
-        print("\n== Prompt ==")
-        print(prompt)
+        reporter.info(f"Would generate routing evals for '{plan['name']}' with {generator} in {target}")
+        reporter.info("(dry run: no agent call or files changed)")
+        reporter.info("\n== Prompt ==")
+        reporter.info(prompt)
         return 0
 
     try:
@@ -111,7 +109,7 @@ def init(args):
                 workspace,
                 write=True,
                 timeout=args.timeout,
-                model=plan.get("model"),
+                model=resolve_generator_model(plan),
                 agent="build",
             )
             generated_path = workspace / EVAL_FILE
@@ -123,104 +121,90 @@ def init(args):
             generated_contents = generated_path.read_bytes()
         evals_path.parent.mkdir(parents=True, exist_ok=True)
         evals_path.write_bytes(generated_contents)
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
     except OSError as error:
-        print(f"error: could not save generated routing evals: {error}", file=sys.stderr)
-        return 2
+        raise WorkflowError(f"could not save generated routing evals: {error}") from error
 
-    print(f"Generated {len(cases)} routing case(s) in {evals_path}")
-    print(
+    reporter.info(f"Generated {len(cases)} routing case(s) in {evals_path}")
+    reporter.info(
         f'Edit the cases if needed, then run: awd-builder evals run "{target}" --harness <harness>'
     )
     return 0
 
 
 def _run_outcomes_suite(target, args, eval_harness):
+    reporter = get_reporter()
     outcomes_path = (target / getattr(args, "outcomes", OUTCOME_EVAL_FILE)).resolve()
     cases = load_outcome_cases(outcomes_path)
     if args.only:
         cases = [c for c in cases if c["id"] in args.only]
         if not cases:
             raise WorkflowError(f"no outcome case matches --only {', '.join(args.only)}")
-    print(f"\nRunning {len(cases)} outcome/gate case(s) in {target}\n")
+    reporter.info(f"\nRunning {len(cases)} outcome/gate case(s) in {target}\n")
     results = execute_outcome_cases(
         target, cases, harness=eval_harness, timeout=args.timeout, dry_run=args.dry_run
     )
     if not args.dry_run:
         report_path = save_outcome_report(target / "evals/outcome-results.json", results)
         passed = sum(1 for r in results if r["passed"])
-        print(f"\n{passed}/{len(results)} outcome/gate cases passed")
-        print(f"outcome results saved to {report_path}")
+        reporter.info(f"\n{passed}/{len(results)} outcome/gate cases passed")
+        reporter.info(f"outcome results saved to {report_path}")
     return 1 if any(not r["passed"] for r in results) else 0
 
 
 def run(args):
     """Run routing and/or outcome evals against a selected harness."""
+    reporter = get_reporter()
     suite = getattr(args, "suite", "routing")
     target = Path(args.path).resolve()
     if suite == "outcomes":
-        try:
-            plan = load_plan((target / args.plan).resolve())
-            eval_harness = resolve_eval_harness(plan, getattr(args, "harness", None))
-            return _run_outcomes_suite(target, args, eval_harness)
-        except WorkflowError as error:
-            print(f"error: {error}", file=sys.stderr)
-            return 2
+        plan = load_plan((target / args.plan).resolve())
+        eval_harness = resolve_eval_harness(plan, getattr(args, "harness", None))
+        return _run_outcomes_suite(target, args, eval_harness)
 
     output_arg = getattr(args, "output", DEFAULT_RESULTS_FILE)
     summary_arg = getattr(args, "summary", DEFAULT_SUMMARY_FILE)
     output_path = (target / output_arg).resolve()
     summary_path = (target / summary_arg).resolve()
+    plan_path = (target / args.plan).resolve()
+    evals_path = (target / args.evals).resolve()
+    if output_path in (plan_path, evals_path):
+        raise WorkflowError("the results output must not overwrite the workflow plan or eval cases")
+    if summary_path in (plan_path, evals_path, output_path):
+        raise WorkflowError(
+            "the summary output must not overwrite the workflow plan, eval cases, or results JSON"
+        )
+    plan = load_plan(plan_path)
+    eval_harness = resolve_eval_harness(plan, getattr(args, "harness", None))
+    ensure_canonical_layout(target)
+    inventory = load_canonical_components(target, plan)
+    component_snapshot = snapshot_components(target, inventory)
     try:
-        plan_path = (target / args.plan).resolve()
-        evals_path = (target / args.evals).resolve()
-        if output_path in (plan_path, evals_path):
-            raise WorkflowError("the results output must not overwrite the workflow plan or eval cases")
-        if summary_path in (plan_path, evals_path, output_path):
-            raise WorkflowError(
-                "the summary output must not overwrite the workflow plan, eval cases, or results JSON"
-            )
-        plan = load_plan(plan_path)
-        eval_harness = resolve_eval_harness(plan, getattr(args, "harness", None))
-        ensure_canonical_layout(target)
-        inventory = load_canonical_components(target, plan)
-        component_snapshot = snapshot_components(target, inventory)
-        try:
-            evals_digest = hashlib.sha256(evals_path.read_bytes()).hexdigest()
-        except OSError as error:
-            raise WorkflowError(f"could not snapshot eval cases {evals_path}: {error}") from error
-        cases = load_cases(evals_path, inventory)
-        if args.only:
-            cases = [case for case in cases if case["id"] in args.only]
-            if not cases:
-                raise WorkflowError(f"no case matches --only {', '.join(args.only)}")
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+        evals_digest = hashlib.sha256(evals_path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise WorkflowError(f"could not snapshot eval cases {evals_path}: {error}") from error
+    cases = load_cases(evals_path, inventory)
+    if args.only:
+        cases = [case for case in cases if case["id"] in args.only]
+        if not cases:
+            raise WorkflowError(f"no case matches --only {', '.join(args.only)}")
 
     if args.dry_run:
         catalog = format_component_catalog(inventory)
         for case in cases:
-            print(f"== {case['id']} (expected {case['expected']})")
-            print(ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog))
+            reporter.info(f"== {case['id']} (expected {case['expected']})")
+            reporter.info(ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog))
         return 0
 
-    try:
-        validate_eval_harness_installed(eval_harness)
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    validate_eval_harness_installed(eval_harness)
 
-    print(
+    reporter.info(
         f"Running {len(cases)} routing case(s) for '{plan['name']}' "
         f"against {eval_harness} workflow in {target}\n"
     )
     exclusions = workflow_eval_exclusions(plan)
     if exclusions:
-        print(f"Excluded routes: {', '.join(exclusions)}")
-        print("Running against a filtered temporary copy of the workflow.")
+        reporter.info(f"Excluded routes: {', '.join(exclusions)}")
+        reporter.info("Running against a filtered temporary copy of the workflow.")
     catalog = format_component_catalog(inventory)
     fallback_aliases = fallback_route_aliases(inventory)
     try:
@@ -234,101 +218,81 @@ def run(args):
                 args.timeout,
             )
     except (WorkflowError, OSError) as error:
-        print(f"error: could not prepare filtered eval workspace: {error}", file=sys.stderr)
-        return 2
+        raise WorkflowError(f"could not prepare filtered eval workspace: {error}") from error
 
     total = len(cases)
-    print(f"\n{total - len(failed)}/{total} passed")
-    try:
-        payload = save_results(
-            output_path,
-            plan,
-            args.evals,
-            results,
-            eval_harness=eval_harness,
-            eval_model=None,
-            inventory=inventory,
-            target=target,
-            component_snapshot=component_snapshot,
-            evals_sha256=evals_digest,
-        )
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    reporter.info(f"\n{total - len(failed)}/{total} passed")
+    payload = save_results(
+        output_path,
+        plan,
+        args.evals,
+        results,
+        eval_harness=eval_harness,
+        eval_model=None,
+        inventory=inventory,
+        target=target,
+        component_snapshot=component_snapshot,
+        evals_sha256=evals_digest,
+    )
 
     analysis = None
     analysis_error = None
     context_note = None
     if failed and not getattr(args, "no_analysis", False):
-        print("Analyzing failed cases...")
+        reporter.info("Analyzing failed cases...")
         analysis, analysis_error = analyze_in_isolation(
             target, plan, evals_path, output_path, payload, inventory, args.timeout
         )
         if analysis_error:
-            print(f"warning: failure analysis unavailable: {analysis_error}", file=sys.stderr)
+            reporter.warn(f"failure analysis unavailable: {analysis_error}")
 
-    try:
-        save_summary(
-            summary_path,
-            payload,
-            analysis=analysis,
-            analysis_error=analysis_error,
-            context_note=context_note,
-        )
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
-    print(f"results saved to {output_path}")
-    print(f"summary saved to {summary_path}")
+    save_summary(
+        summary_path,
+        payload,
+        analysis=analysis,
+        analysis_error=analysis_error,
+        context_note=context_note,
+    )
+    reporter.info(f"results saved to {output_path}")
+    reporter.info(f"summary saved to {summary_path}")
     outcome_code = 0
     if suite == "all":
-        try:
-            outcome_code = _run_outcomes_suite(target, args, eval_harness)
-        except WorkflowError as error:
-            print(f"error: {error}", file=sys.stderr)
-            return 2
+        outcome_code = _run_outcomes_suite(target, args, eval_harness)
     if failed:
-        print(f"failed: {', '.join(failed)}")
+        reporter.info(f"failed: {', '.join(failed)}")
         return 1
     return outcome_code
 
 
 def diagnose(args):
     """Analyze failed cases from a saved routing eval run."""
+    reporter = get_reporter()
     target = Path(args.path).resolve()
     plan_path = (target / args.plan).resolve()
     evals_path = (target / args.evals).resolve()
     results_path = (target / args.results).resolve()
     summary_path = (target / args.summary).resolve()
+    if summary_path in (plan_path, evals_path, results_path):
+        raise WorkflowError("the summary output must not overwrite the plan, eval cases, or results JSON")
+    plan = load_plan(plan_path)
+    ensure_canonical_layout(target)
+    inventory = load_canonical_components(target, plan)
+    if not results_path.is_file():
+        raise WorkflowError(
+            f"results file not found: {results_path}; run `awd-builder evals run --harness <harness>` first"
+        )
     try:
-        if summary_path in (plan_path, evals_path, results_path):
-            raise WorkflowError("the summary output must not overwrite the plan, eval cases, or results JSON")
-        plan = load_plan(plan_path)
-        ensure_canonical_layout(target)
-        inventory = load_canonical_components(target, plan)
-        if not results_path.is_file():
-            raise WorkflowError(
-                f"results file not found: {results_path}; run `awd-builder evals run --harness <harness>` first"
-            )
-        try:
-            payload = json.loads(results_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as error:
-            raise WorkflowError(f"could not read eval results {results_path}: {error}") from error
-        if not isinstance(payload, dict) or payload.get("format") != "awd-builder-routing-eval-results":
-            raise WorkflowError(f"invalid routing eval results file: {results_path}")
-        if not isinstance(payload.get("results"), list) or not isinstance(payload.get("summary"), dict):
-            raise WorkflowError(f"invalid routing eval results file: {results_path}")
-        if payload.get("tool") not in GENERATOR_NAMES:
-            raise WorkflowError(f"results file has unsupported generator metadata: {payload.get('tool')!r}")
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+        payload = json.loads(results_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise WorkflowError(f"could not read eval results {results_path}: {error}") from error
+    if not isinstance(payload, dict) or payload.get("format") != "awd-builder-routing-eval-results":
+        raise WorkflowError(f"invalid routing eval results file: {results_path}")
+    if not isinstance(payload.get("results"), list) or not isinstance(payload.get("summary"), dict):
+        raise WorkflowError(f"invalid routing eval results file: {results_path}")
+    if payload.get("tool") not in GENERATOR_NAMES:
+        raise WorkflowError(f"results file has unsupported generator metadata: {payload.get('tool')!r}")
 
-    try:
-        differences = component_drift(target, payload.get("components"), plan)
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    differences = component_drift(target, payload.get("components"), plan)
     context_notes = []
     if differences:
         context_notes.append(
@@ -341,7 +305,7 @@ def diagnose(args):
         )
     if (
         payload.get("tool") != workflow_generator(plan)
-        or payload.get("generator_model") != plan.get("model")
+        or payload.get("generator_model") != resolve_generator_model(plan)
     ):
         context_notes.append(
             "Generator settings changed since the run; diagnosis uses the generator and model recorded in results.json."
@@ -351,8 +315,7 @@ def diagnose(args):
         if payload.get("evals_sha256") and payload["evals_sha256"] != current_evals_digest:
             context_notes.append("The routing eval file changed since this results report was created.")
     except OSError as error:
-        print(f"error: could not read eval cases {evals_path}: {error}", file=sys.stderr)
-        return 2
+        raise WorkflowError(f"could not read eval cases {evals_path}: {error}") from error
 
     failed = payload["summary"].get("failed", 0)
     analysis = None
@@ -377,20 +340,16 @@ def diagnose(args):
             model=payload.get("generator_model"),
         )
         if analysis_error:
-            print(f"warning: failure analysis unavailable: {analysis_error}", file=sys.stderr)
+            reporter.warn(f"failure analysis unavailable: {analysis_error}")
 
-    try:
-        save_summary(
-            summary_path,
-            payload,
-            analysis=analysis,
-            analysis_error=analysis_error,
-            context_note=" ".join(context_notes) if context_notes else None,
-        )
-    except WorkflowError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
-    print(f"summary saved to {summary_path}")
+    save_summary(
+        summary_path,
+        payload,
+        analysis=analysis,
+        analysis_error=analysis_error,
+        context_note=" ".join(context_notes) if context_notes else None,
+    )
+    reporter.info(f"summary saved to {summary_path}")
     if not failed:
-        print("all routing cases passed; no failure diagnosis was needed")
+        reporter.info("all routing cases passed; no failure diagnosis was needed")
     return 0

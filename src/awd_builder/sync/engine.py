@@ -14,6 +14,7 @@ from ..core.constants import (
     LEGACY_CANONICAL_SKILLS,
 )
 from ..core.errors import WorkflowError
+from ..core.report import get_reporter
 from ..plan.exclusions import is_route_excluded
 from .manifest import SYNC_MANIFEST, adopt_existing_files, digest, load_manifest, manifest_outputs
 from .outputs import INTERNAL_FALLBACK_SKILL_PREFIXES, build_outputs, is_component_excluded
@@ -35,7 +36,7 @@ def ensure_canonical_layout(target, *, dry_run=False, exclusions=()):
         return False
 
     if dry_run:
-        print(f"Would migrate legacy .agents/ canonical files to {CANONICAL_ROOT.as_posix()}")
+        get_reporter().info(f"Would migrate legacy .agents/ canonical files to {CANONICAL_ROOT.as_posix()}")
         return True
 
     adopted = []
@@ -75,7 +76,7 @@ def ensure_canonical_layout(target, *, dry_run=False, exclusions=()):
                     adopted.append(file_path.relative_to(target).as_posix())
 
     adopt_existing_files(target, adopted)
-    print(f"  migrated legacy .agents/ canonical files to {CANONICAL_ROOT.as_posix()}")
+    get_reporter().info(f"  migrated legacy .agents/ canonical files to {CANONICAL_ROOT.as_posix()}")
     return True
 
 
@@ -112,13 +113,13 @@ def ensure_plan_folders(target, folders, *, dry_run=False):
                 raise WorkflowError(f"planned folder path exists and is not a directory: {folder}")
             continue
         if dry_run:
-            print(f"Would create folder: {folder}")
+            get_reporter().info(f"Would create folder: {folder}")
         else:
             try:
                 destination.mkdir(parents=True, exist_ok=True)
             except OSError as error:
                 raise WorkflowError(f"could not create planned folder {destination}: {error}") from error
-            print(f"  created folder {folder}")
+            get_reporter().info(f"  created folder {folder}")
         created.append(folder)
     return created
 
@@ -197,6 +198,7 @@ def sync_workflow(
             manifest_path.write_text(manifest_text, encoding="utf-8")
     except OSError as error:
         raise WorkflowError(f"could not write sync manifest {manifest_path}: {error}") from error
-    print(f"  synced {len(outputs)} file(s) for: {', '.join(harnesses)}")
+    reporter = get_reporter()
+    reporter.info(f"  synced {len(outputs)} file(s) for: {', '.join(harnesses)}")
     for warning in dict.fromkeys(warnings):
-        print(f"  warning: {warning}")
+        reporter.info(f"  warning: {warning}")

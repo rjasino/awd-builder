@@ -6,58 +6,10 @@ import yaml
 
 from ..core.constants import ANTIGRAVITY_AGENT_MODELS
 from ..core.errors import WorkflowError
+from ..core.harnesses import HARNESS_SPECS
 from .markdown import component_name, markdown_parts
 
-HARNESS_HINTS = {
-    "opencode": (
-        "# mode: primary",
-        "# permissions:",
-        "#   - action: edit",
-        '#     resource: "*"',
-        "#     effect: deny",
-        "# steps: 8",
-        "# hidden: true",
-        '# color: "#ff6b6b"',
-        "# Set model on the agent in workflow-plan.yaml, not in this override.",
-    ),
-    "claude-code": (
-        "# model: sonnet",
-        "# tools:",
-        "#   - Read",
-        "# permissionMode: plan",
-    ),
-    "codex": (
-        "# sandbox_mode: workspace-write",
-        "# approval_policy: on-request",
-        "# model_reasoning_effort: medium",
-    ),
-    "github-copilot": (
-        "# tools:",
-        '#   - "search/codebase"',
-        "# user-invocable: true",
-    ),
-    "pi": (
-        "# Pi agent exports use a skill fallback; add only metadata supported by that format.",
-    ),
-    "cursor": (
-        "# model: sonnet-4",
-        "# readonly: true",
-    ),
-    "antigravity": (
-        "# mainAgent: true",
-        "# subagent: true",
-        "# commandExecutionPolicy: sandbox  # off | auto | eager | sandbox",
-        "# tools:",
-        "#   - view_file",
-        "#   - grep_search",
-        "#   - run_command",
-        "# skills:",
-        "#   - skills/my-helper-skill",
-        "# plugins: []",
-        "# mcpServers: []",
-        "# Set model on the agent in workflow-plan.yaml (inherit, flash, or pro), or override here.",
-    ),
-}
+HARNESS_HINTS = {name: spec.hints for name, spec in HARNESS_SPECS.items()}
 
 OPENCODE_AGENT_FIELDS = {
     "description",
@@ -228,24 +180,21 @@ def merge_metadata(metadata, overrides):
 def find_canonical_agent(target, requested_name):
     """Locate a canonical agent by name or stem and return its canonical name."""
     from ..core.constants import CANONICAL_AGENTS
+    from .components import load_canonical_components
 
     agents_dir = target / CANONICAL_AGENTS
     if not agents_dir.is_dir():
         raise WorkflowError(f"canonical agent directory not found: {agents_dir}")
 
-    matches = []
-    try:
-        sources = sorted(agents_dir.glob("*.md"))
-        for source in sources:
-            metadata, _ = markdown_parts(source)
-            name = component_name(metadata, source)
-            if requested_name in (name, source.stem):
-                matches.append(name)
-    except (OSError, UnicodeError) as error:
-        raise WorkflowError(f"could not read canonical agents in {agents_dir}: {error}") from error
+    agents = [
+        item
+        for item in load_canonical_components(target, validate_skill_names=False)
+        if item.kind == "agent"
+    ]
+    matches = [item.name for item in agents if requested_name in (item.name, item.source.stem)]
 
     if not matches:
-        available = sorted({component_name(markdown_parts(source)[0], source) for source in sources})
+        available = sorted({item.name for item in agents})
         names = ", ".join(available) or "none"
         raise WorkflowError(f"agent '{requested_name}' not found in {agents_dir}; available agents: {names}")
     if len(matches) > 1:

@@ -33,9 +33,7 @@ def _symlinks_supported():
 
 SYMLINKS_SUPPORTED = _symlinks_supported()
 
-_GATE = [
-    {"name": "g", "kind": "script", "script": "check", "when": "before", "on_fail": "block"}
-]
+_GATE = [{"name": "g", "kind": "script", "script": "check", "when": "before", "on_fail": "block"}]
 
 
 def _plan(**extra):
@@ -125,9 +123,7 @@ class InvalidRuntimeTests(unittest.TestCase):
 
 class RetrofitRuntimeTests(unittest.TestCase):
     def _setup_scaffolded_project(self, tmp_path: Path, plan: dict) -> dict[str, Path]:
-        (tmp_path / "workflow-plan.yaml").write_text(
-            yaml.safe_dump(plan, sort_keys=False), encoding="utf-8"
-        )
+        (tmp_path / "workflow-plan.yaml").write_text(yaml.safe_dump(plan, sort_keys=False), encoding="utf-8")
         scaffold_scripts_and_gates(plan, tmp_path, dry_run=False)
         agent_path = tmp_path / ".awd-builder/canonical/agents/worker.md"
         skill_path = tmp_path / ".awd-builder/canonical/skills/helper/SKILL.md"
@@ -145,17 +141,34 @@ class RetrofitRuntimeTests(unittest.TestCase):
         plan = _plan(
             skills=[{"name": "helper", "description": "Helps."}],
             commands=[{"name": "run", "description": "Runs."}],
-            gates=_GATE + [{"name": "g2", "kind": "script", "script": "check", "applies_to": ["agent/worker"], "when": "before", "on_fail": "block"}],
+            gates=_GATE
+            + [
+                {
+                    "name": "g2",
+                    "kind": "script",
+                    "script": "check",
+                    "applies_to": ["agent/worker"],
+                    "when": "before",
+                    "on_fail": "block",
+                }
+            ],
         )
-        plan["gates"] = [{"name": "g", "kind": "script", "script": "check", "applies_to": ["agent/worker"], "when": "before", "on_fail": "block"}]
+        plan["gates"] = [
+            {
+                "name": "g",
+                "kind": "script",
+                "script": "check",
+                "applies_to": ["agent/worker"],
+                "when": "before",
+                "on_fail": "block",
+            }
+        ]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             components = self._setup_scaffolded_project(root, plan)
             before_bytes = {k: p.read_bytes() for k, p in components.items()}
 
-            summary = retrofit_script_runtime(
-                plan, root, "python", plan_path=root / "workflow-plan.yaml"
-            )
+            summary = retrofit_script_runtime(plan, root, "python", plan_path=root / "workflow-plan.yaml")
             sync_workflow(root, ["claude-code"])
 
             self.assertEqual(summary["migrated"], ["check"])
@@ -192,7 +205,7 @@ class RetrofitRuntimeTests(unittest.TestCase):
             root = Path(tmp)
             self._setup_scaffolded_project(root, plan)
             custom_sh = root / ".awd-builder/canonical/scripts/custom/run.sh"
-            custom_body = "#!/usr/bin/env sh\necho '{\"ok\": true, \"custom\": 1}'\n"
+            custom_body = '#!/usr/bin/env sh\necho \'{"ok": true, "custom": 1}\'\n'
             custom_sh.write_text(custom_body, encoding="utf-8")
 
             messages = []
@@ -315,7 +328,16 @@ class RetrofitRuntimeTests(unittest.TestCase):
 
     def test_cli_scaffold_runtime_dry_run_and_apply(self):
         plan = _plan(
-            gates=[{"name": "g", "kind": "script", "script": "check", "applies_to": ["agent/worker"], "when": "before", "on_fail": "block"}]
+            gates=[
+                {
+                    "name": "g",
+                    "kind": "script",
+                    "script": "check",
+                    "applies_to": ["agent/worker"],
+                    "when": "before",
+                    "on_fail": "block",
+                }
+            ]
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

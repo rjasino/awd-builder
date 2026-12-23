@@ -229,7 +229,10 @@ class ScriptsAndGatesTests(unittest.TestCase):
             self.assertIn("sh .awd-builder/canonical/scripts/check-payment/run.sh", claude_agent)
             self.assertIn("## Mandatory Gates", codex_cmd)
             self.assertTrue(
-                any("codex: gate 'require-paid-order' on agent/fulfillment relies on prompt-level enforcement" in w for w in warnings)
+                any(
+                    "codex: gate 'require-paid-order' on agent/fulfillment relies on prompt-level enforcement" in w
+                    for w in warnings
+                )
             )
 
     def test_sync_injects_gate_instructions_into_skills(self):
@@ -264,7 +267,10 @@ class ScriptsAndGatesTests(unittest.TestCase):
             self.assertIn("sh .awd-builder/canonical/scripts/check-payment/run.sh", claude_skill)
             self.assertIn("## Mandatory Gates", codex_skill)
             self.assertTrue(
-                any("codex: gate 'require-paid-order' on skill/order-check relies on prompt-level enforcement" in w for w in warnings)
+                any(
+                    "codex: gate 'require-paid-order' on skill/order-check relies on prompt-level enforcement" in w
+                    for w in warnings
+                )
             )
 
     def test_append_gate_instructions_is_idempotent(self):
@@ -373,9 +379,11 @@ class ScriptsAndGatesTests(unittest.TestCase):
                     cmd_file.write_text("---\ndescription: Ship\n---\nShip\n", encoding="utf-8")
                 return 0, "", ""
 
-            with patch("awd_builder.scaffold.workflow.run_agent", side_effect=fake_run_agent), \
-                 patch("awd_builder.scaffold.workflow.copy_missing_files", return_value=False), \
-                 patch("awd_builder.scaffold.workflow.install_memory_files"):
+            with (
+                patch("awd_builder.scaffold.workflow.run_agent", side_effect=fake_run_agent),
+                patch("awd_builder.scaffold.workflow.copy_missing_files", return_value=False),
+                patch("awd_builder.scaffold.workflow.install_memory_files"),
+            ):
                 scaffold(plan, root, dry_run=False)
 
             script_content = (root / ".awd-builder/canonical/scripts/check-payment/run.py").read_text(encoding="utf-8")
@@ -384,9 +392,11 @@ class ScriptsAndGatesTests(unittest.TestCase):
 
             # Re-scaffolding keeps the existing implemented script without calling run_agent for it again
             calls.clear()
-            with patch("awd_builder.scaffold.workflow.run_agent", side_effect=fake_run_agent), \
-                 patch("awd_builder.scaffold.workflow.copy_missing_files", return_value=False), \
-                 patch("awd_builder.scaffold.workflow.install_memory_files"):
+            with (
+                patch("awd_builder.scaffold.workflow.run_agent", side_effect=fake_run_agent),
+                patch("awd_builder.scaffold.workflow.copy_missing_files", return_value=False),
+                patch("awd_builder.scaffold.workflow.install_memory_files"),
+            ):
                 scaffold(plan, root, dry_run=False)
             self.assertEqual(calls, [])
 

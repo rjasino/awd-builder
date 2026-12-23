@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..core.errors import WorkflowError
 from ..plan.exclusions import workflow_eval_exclusions, workflow_generator, workflow_harnesses
+from ..plan.model import resolve_generator_model
 from .components import snapshot_components
 
 DEFAULT_SUMMARY_FILE = "evals/results.md"
@@ -103,7 +104,7 @@ def save_results(
         "eval_exclusions": list(workflow_eval_exclusions(plan)),
         "eval_harness": eval_harness,
         "model": eval_model,
-        "generator_model": plan.get("model"),
+        "generator_model": resolve_generator_model(plan),
         "components": component_snapshot or snapshot_components(target, inventory),
         "evals_file": str(evals_path),
         "evals_sha256": evals_sha256,

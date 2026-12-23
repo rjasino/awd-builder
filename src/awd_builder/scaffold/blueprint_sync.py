@@ -13,6 +13,7 @@ from ..core.errors import WorkflowError
 from ..core.process import run_agent
 from ..plan.exclusions import workflow_generator
 from ..plan.loader import load_blueprint, resolve_blueprint_file
+from ..plan.model import resolve_generator_model
 from ..plan.validation import validate_blueprint
 from .interview import INTERVIEW_TIMEOUT_SECONDS, extract_yaml_text, review_blueprint
 from .manifest import unified_diff_text
@@ -104,7 +105,7 @@ def sync_blueprint(
         root,
         write=False,
         timeout=INTERVIEW_TIMEOUT_SECONDS,
-        model=plan.get("model"),
+        model=resolve_generator_model(plan),
     )
     if returncode != 0:
         detail = (stderr or stdout).strip()[-800:]

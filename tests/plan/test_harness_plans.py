@@ -1,14 +1,19 @@
+import sys
 import unittest
+from pathlib import Path
 
-from awd_builder.lib import (
-    WorkflowError,
-    validate_plan,
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from awd_builder.core.constants import HARNESS_NAMES, WORKFLOW_HARNESS_NAMES  # noqa: E402
+from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.plan.exclusions import (  # noqa: E402
     workflow_eval_exclusions,
     workflow_external_skills,
     workflow_generator,
     workflow_harnesses,
     workflow_sync_exclusions,
 )
+from awd_builder.plan.validation import validate_plan  # noqa: E402
 
 
 class HarnessPlanTests(unittest.TestCase):
@@ -69,8 +74,6 @@ class HarnessPlanTests(unittest.TestCase):
         validate_plan(plan)
 
     def test_app_harness_names_remain_separate_from_workflow_harnesses(self):
-        from awd_builder.lib import HARNESS_NAMES, WORKFLOW_HARNESS_NAMES
-
         self.assertNotIn("antigravity", HARNESS_NAMES)
         self.assertIn("antigravity", WORKFLOW_HARNESS_NAMES)
 

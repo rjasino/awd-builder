@@ -11,19 +11,18 @@ from ..core.constants import (
     MEMORY_SKILL_NAME,
     resolve_script_runtime,
 )
+from ..core.report import get_reporter
 
-AGENT_FORMAT_HINTS = {
-    "canonical": (
-        "Use the awd-builder canonical Markdown format: YAML frontmatter with `name` and `description`, "
-        "followed by the system prompt as the Markdown body. The sync step creates each selected harness's native format."
-    ),
-}
+CANONICAL_AGENT_FORMAT_HINT = (
+    "Use the awd-builder canonical Markdown format: YAML frontmatter with `name` and `description`, "
+    "followed by the system prompt as the Markdown body. The sync step creates each selected harness's native format."
+)
 MEMORY_AGENT_POLICY = f"""\
 This workflow has private, consent-based memory. Before relevant work, consult the `{MEMORY_SKILL_NAME}` skill and recall only memories relevant to the current request. When a meaningful, potentially reusable preference, decision, convention, or fact is discovered or discussed, ask the user whether it should be saved. Never save anything without explicit approval. Follow the memory skill for every memory operation; do not silently edit the memory store or store credentials/secrets.
 """
 
 
-def item_path(kind, name, tool):
+def item_path(kind, name):
     """Return the canonical relative file path for a workflow component."""
     if kind == "agent":
         return f"{CANONICAL_AGENTS.as_posix()}/{name}.md"
@@ -70,7 +69,7 @@ def build_script_prompt(script, *, sop_steps=None):
         "Requirements:\n"
         f"- Replace the starter stub in `{rel_path}` with real deterministic logic that fulfills the description and SOP rules.\n"
         "- Read a single JSON object from stdin, validate all required inputs, and write a single JSON object matching the output schema to stdout.\n"
-        "- Return exit code 0 on success and non-zero (with `{\"ok\": false, \"error\": ...}` on stdout) on invalid input or failed validation.\n"
+        '- Return exit code 0 on success and non-zero (with `{"ok": false, "error": ...}` on stdout) on invalid input or failed validation.\n'
         f"- Edit only `{rel_path}`. Do not modify `{spec_rel}` or any other file.\n"
         "- Work non-interactively; do not ask questions."
     )
@@ -90,9 +89,7 @@ def _format_wiring_context(scripts, gates):
                 sname = str(gate["script"])
                 sdef = script_map.get(sname) or {"name": sname}
                 rel = _script_rel_path(sdef)
-                gate_lines.append(
-                    f"- {gate['name']} ({when}, on_fail={on_fail}): run `{rel}` with JSON on stdin."
-                )
+                gate_lines.append(f"- {gate['name']} ({when}, on_fail={on_fail}): run `{rel}` with JSON on stdin.")
             else:
                 msg = gate.get("message") or gate.get("description") or "Confirm with the user before proceeding."
                 gate_lines.append(f"- {gate['name']} ({when}, on_fail={on_fail}): {msg}")
@@ -111,15 +108,14 @@ def _format_wiring_context(scripts, gates):
     return ("\n\n".join(sections) + "\n\n") if sections else ""
 
 
-def build_prompt(kind, item, tool_name=None, agent_model=None, *, scripts=None, gates=None):
+def build_prompt(kind, item, agent_model=None, *, scripts=None, gates=None):
     """Build the generator prompt and target relative path for a workflow component."""
     name = str(item["name"])
     description = str(item["description"]).strip()
     instructions = (
-        str(item.get("instructions") or "").strip()
-        or "(none given; derive the details from the description)"
+        str(item.get("instructions") or "").strip() or "(none given; derive the details from the description)"
     )
-    rel_path = item_path(kind, name, None)
+    rel_path = item_path(kind, name)
     wiring = _format_wiring_context(scripts, gates)
     rules = (
         f"Write exactly one file: {rel_path}\n"
@@ -129,15 +125,11 @@ def build_prompt(kind, item, tool_name=None, agent_model=None, *, scripts=None, 
     )
 
     if kind == "agent":
-        model_hint = (
-            f' Set its `model` frontmatter field to exactly "{agent_model}".'
-            if agent_model
-            else ""
-        )
+        model_hint = f' Set its `model` frontmatter field to exactly "{agent_model}".' if agent_model else ""
         body = (
             f"Using the skill-creator skill's guidance on writing clear, well-scoped instructions, "
             f'create one reusable agent named "{name}".\n\n'
-            f"{AGENT_FORMAT_HINTS['canonical']}{model_hint}\n\n"
+            f"{CANONICAL_AGENT_FORMAT_HINT}{model_hint}\n\n"
             "Tell the agent to consult the `workflow-memory` skill when relevant. "
             f"Include this mandatory memory policy in the agent's system prompt:\n{MEMORY_AGENT_POLICY}\n"
         )
@@ -153,18 +145,12 @@ def build_prompt(kind, item, tool_name=None, agent_model=None, *, scripts=None, 
             "Put `name` and `description` in YAML frontmatter and use $ARGUMENTS for any arguments the user passes.\n\n"
         )
 
-    return (
-        f"{body}"
-        f"Description: {description}\n\n"
-        f"Instructions:\n{instructions}\n\n"
-        f"{wiring}"
-        f"{rules}"
-    ), rel_path
+    return (f"{body}Description: {description}\n\nInstructions:\n{instructions}\n\n{wiring}{rules}"), rel_path
 
 
 def print_step(title):
-    """Print a formatted step header to stdout."""
-    print(f"\n== {title}")
+    """Print a formatted step header via the active reporter."""
+    get_reporter().step(title)
 
 
 def build_sop_blueprint_prompt(answers):
@@ -174,13 +160,8 @@ def build_sop_blueprint_prompt(answers):
     binary_refs = answers.get("sop_binary_refs") or []
     binary_section = ""
     if binary_refs:
-        refs_lines = "\n".join(
-            f"- {ref['path']} ({ref['kind']})" for ref in binary_refs
-        )
-        binary_section = (
-            "\nAdditional visual/binary SOP files to inspect in the workspace:\n"
-            f"{refs_lines}\n"
-        )
+        refs_lines = "\n".join(f"- {ref['path']} ({ref['kind']})" for ref in binary_refs)
+        binary_section = f"\nAdditional visual/binary SOP files to inspect in the workspace:\n{refs_lines}\n"
     return (
         "Analyze the following Standard Operating Procedure (SOP) and propose a readable `blueprint.yaml` "
         "SOP blueprint.\n"
@@ -232,9 +213,7 @@ def build_blueprint_update_prompt(current_yaml, ingested):
     binary_refs = ingested.get("binary_refs") or []
     binary_section = ""
     if binary_refs:
-        refs_lines = "\n".join(
-            f"- {ref['path']} ({ref['kind']})" for ref in binary_refs
-        )
+        refs_lines = "\n".join(f"- {ref['path']} ({ref['kind']})" for ref in binary_refs)
         binary_section = f"\nVisual/binary SOP files to inspect:\n{refs_lines}\n"
     return (
         "Update the existing `blueprint.yaml` SOP blueprint to reflect the current Layer 1 SOP sources.\n"
@@ -262,9 +241,7 @@ def build_workflow_plan_from_blueprint_prompt(
     harnesses = blueprint.get("harnesses") or ["claude-code"]
     harnesses_yaml = "\n".join(f"  - {h}" for h in harnesses)
     model_line = f"model: {blueprint['model']}\n" if blueprint.get("model") else ""
-    sop_yaml = yaml.safe_dump(
-        {"sop": blueprint.get("sop") or {}}, sort_keys=False, allow_unicode=True
-    )
+    sop_yaml = yaml.safe_dump({"sop": blueprint.get("sop") or {}}, sort_keys=False, allow_unicode=True)
     return (
         "Translate the following approved SOP blueprint (`blueprint.yaml`) into a runnable "
         "`workflow-plan.yaml` agentic workflow structure.\n"

@@ -1,13 +1,17 @@
 import json
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from awd_builder.lib import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS, WorkflowError
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from awd_builder.core.constants import CANONICAL_AGENTS, CANONICAL_COMMANDS, CANONICAL_SKILLS  # noqa: E402
+from awd_builder.core.errors import WorkflowError  # noqa: E402
+from awd_builder.sync import component_routes, sync_workflow  # noqa: E402
 from awd_builder.sync import run as sync_run
-from awd_builder.sync import sync_workflow
 
 
 class SyncTests(unittest.TestCase):
@@ -59,7 +63,9 @@ class SyncTests(unittest.TestCase):
             codex_agent = (target / ".codex/agents/planner.toml").read_text(encoding="utf-8")
             self.assertIn('name = "planner"', codex_agent)
             self.assertIn('developer_instructions = "Plan work carefully.\\n"', codex_agent)
-            self.assertIn("Review $ARGUMENTS.", (target / ".github/prompts/review.prompt.md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "Review $ARGUMENTS.", (target / ".github/prompts/review.prompt.md").read_text(encoding="utf-8")
+            )
 
     def test_antigravity_uses_canonical_agents_and_skills_and_exports_commands_as_skills(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -84,9 +90,7 @@ class SyncTests(unittest.TestCase):
             self.assertTrue((target / ".agents/skills/workflow-memory/SKILL.md").is_file())
             self.assertIn("does not document command-style placeholder expansion", output.getvalue())
 
-            manifest = json.loads(
-                (target / ".awd-builder/sync-manifest.json").read_text(encoding="utf-8")
-            )
+            manifest = json.loads((target / ".awd-builder/sync-manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(
                 set(manifest["files"]),
                 {
@@ -305,9 +309,7 @@ class SyncTests(unittest.TestCase):
             self.make_canonical_workflow(target)
             canonical = target / CANONICAL_AGENTS / "planner.md"
             canonical.write_text(
-                canonical.read_text(encoding="utf-8").replace(
-                    "opencode/test-model", "sonnet"
-                ),
+                canonical.read_text(encoding="utf-8").replace("opencode/test-model", "sonnet"),
                 encoding="utf-8",
             )
 
@@ -372,7 +374,7 @@ class SyncTests(unittest.TestCase):
                 ("unknown_field: true\n", "unsupported Antigravity fields"),
                 ("model: invalid-tier\n", "inherit, flash, pro"),
                 ("commandExecutionPolicy: yolo\n", "commandExecutionPolicy"),
-                ("subagent: \"yes\"\n", "boolean"),
+                ('subagent: "yes"\n', "boolean"),
                 ("tools: view_file\n", "list of strings"),
             ):
                 with self.subTest(bad_content=bad_content):
@@ -628,6 +630,23 @@ class SyncTests(unittest.TestCase):
             self.assertFalse((target / ".claude/skills/eval-creator").exists())
             self.assertFalse((target / ".claude/skills/skill-creator").exists())
             self.assertFalse((target / ".claude/skills/command-creator").exists())
+
+    def test_component_routes_yields_stem_and_frontmatter_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            agent = target / "planner-file.md"
+            agent.write_text("---\nname: planner\ndescription: Plans\n---\n\nBody.\n", encoding="utf-8")
+            self.assertEqual(list(component_routes("agent", agent)), ["agent/planner-file", "agent/planner"])
+
+            same = target / "reviewer.md"
+            same.write_text("---\nname: reviewer\ndescription: Reviews\n---\n\nBody.\n", encoding="utf-8")
+            self.assertEqual(list(component_routes("command", same)), ["command/reviewer"])
+
+            skill_dir = target / "my-skill"
+            skill_dir.mkdir()
+            skill_file = skill_dir / "SKILL.md"
+            skill_file.write_text("---\nname: my-skill\ndescription: Skill\n---\n\nBody.\n", encoding="utf-8")
+            self.assertEqual(list(component_routes("skill", skill_file)), ["skill/my-skill"])
 
 
 if __name__ == "__main__":

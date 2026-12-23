@@ -49,7 +49,7 @@ harnesses:
 # Model accepted by the selected generator, used for authored files and eval
 # generation/analysis. Routing evals use the selected harness's configured
 # model. This is not copied into generated agents. Leave it out to use the
-# generator's default model.
+# generator's default model. (`generator_model` is also accepted as an alias.)
 model: sonnet
 
 # Canonical routes or wildcard patterns to omit when syncing to harnesses or migrating
