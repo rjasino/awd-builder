@@ -40,9 +40,8 @@ class TraceTests(unittest.TestCase):
             self.assertEqual(summary["recent_failures"][0]["notes"], "unpaid order")
 
     def test_append_trace_rejects_invalid_status(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(WorkflowError):
-                append_trace_event(Path(tmp), route="agent/triage", status="unknown")
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(WorkflowError):
+            append_trace_event(Path(tmp), route="agent/triage", status="unknown")
 
     def test_cli_runs_log_and_summary_json(self):
         with tempfile.TemporaryDirectory() as tmp:

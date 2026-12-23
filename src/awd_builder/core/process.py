@@ -40,6 +40,7 @@ def run_checked(args, cwd):
     result = subprocess.run(
         args,
         cwd=cwd,
+        check=False,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -48,7 +49,9 @@ def run_checked(args, cwd):
     )
     if result.returncode != 0:
         output = (result.stderr or result.stdout).strip()
-        raise WorkflowError(f"command failed ({result.returncode}): {' '.join(args)}\n{output[-800:]}")
+        raise WorkflowError(
+            f"command failed ({result.returncode}): {' '.join(args)}\n{output[-800:]}"
+        )
     return result
 
 
@@ -66,7 +69,13 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
     model_args = ["--model", model] if model else []
 
     if tool_name == "claude-code":
-        args = [exe, "-p", "--permission-mode", "acceptEdits" if write else "plan", *model_args]
+        args = [
+            exe,
+            "-p",
+            "--permission-mode",
+            "acceptEdits" if write else "plan",
+            *model_args,
+        ]
         return run(args, cwd, {"input": prompt}, timeout)
 
     if tool_name == "codex":
@@ -95,7 +104,9 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
             "accept-edits" if write else "plan",
             *model_args,
         ]
-        stream_input = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+        stream_input = (
+            json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+        )
         code, stdout, stderr = run(args, cwd, {"input": stream_input}, timeout)
         if code != 0:
             return code, stdout, stderr
@@ -103,7 +114,10 @@ def run_agent(tool_name, prompt, cwd, *, write, timeout, model=None, agent="buil
         if payload is None:
             return 1, "", stderr or "Antigravity returned invalid JSON output"
         if payload.get("status") != "SUCCESS":
-            detail = payload.get("error") or f"Antigravity finished with status {payload.get('status', 'unknown')}"
+            detail = (
+                payload.get("error")
+                or f"Antigravity finished with status {payload.get('status', 'unknown')}"
+            )
             return 1, "", "\n".join(part for part in (stderr, str(detail)) if part)
         response = payload.get("response")
         if not isinstance(response, str):
@@ -153,6 +167,7 @@ def run(args, cwd, stdin_options, timeout):
         result = subprocess.run(
             args,
             cwd=cwd,
+            check=False,
             capture_output=True,
             text=True,
             encoding="utf-8",

@@ -15,6 +15,8 @@ from .manifest import (
     load_manifest,
     manifest_outputs,
 )
+from .manifest import load_manifest as _load_manifest
+from .markdown import component_name as _component_name
 from .markdown import (
     component_name,
     component_routes,
@@ -23,6 +25,7 @@ from .markdown import (
     toml_value,
     yaml_frontmatter,
 )
+from .markdown import markdown_parts as _markdown_parts
 from .outputs import SPEC_KIT_INTEGRATIONS, build_outputs
 
 

@@ -27,7 +27,6 @@ from ..plan.model import resolve_generator_model
 from ..sync.engine import ensure_canonical_layout
 from .analysis import analyze_in_isolation
 from .cases import fallback_route_aliases, load_cases
-from .outcomes import execute_outcome_cases, load_outcome_cases, save_outcome_report
 from .components import (
     DEFAULT_RESULTS_FILE,
     component_drift,
@@ -37,6 +36,7 @@ from .components import (
     populate_eval_workspace,
     snapshot_components,
 )
+from .outcomes import execute_outcome_cases, load_outcome_cases, save_outcome_report
 from .report import DEFAULT_SUMMARY_FILE, save_results, save_summary
 from .runner import (
     ROUTING_PROMPT,

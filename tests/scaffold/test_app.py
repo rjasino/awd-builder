@@ -1,6 +1,6 @@
 import json
-import sys
 import tempfile
+import sys
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -173,9 +173,9 @@ class AppScaffoldIdempotencyTests(unittest.TestCase):
             raise WorkflowError("status failed")
 
         with patch("awd_builder.scaffold.app.shutil.which", return_value="specify"), \
-                patch("awd_builder.scaffold.app.run_checked", side_effect=fail_status), redirect_stdout(StringIO()):
-            with self.assertRaisesRegex(WorkflowError, "no re-initialization was attempted"):
-                setup_speckit("claude", ["assess"], self.target, dry_run=False)
+                patch("awd_builder.scaffold.app.run_checked", side_effect=fail_status), redirect_stdout(StringIO()), \
+                self.assertRaisesRegex(WorkflowError, "no re-initialization was attempted"):
+            setup_speckit("claude", ["assess"], self.target, dry_run=False)
 
         self.assertEqual(self.commands, [["integration", "status", "--json"]])
 

@@ -154,14 +154,12 @@ def populate_eval_workspace(
                 if source.is_dir():
                     source_root = source.resolve()
 
-                    def ignore_skills(directory, names):
+                    def ignore_skills(directory, names, source_root=source_root):
                         directory_relative = Path(directory).resolve().relative_to(source_root)
                         ignored = []
                         for name in names:
                             child_relative = directory_relative / name
-                            if child_relative in excluded_skill_dirs:
-                                ignored.append(name)
-                            elif directory_relative == Path(".") and name in fallback_skill_names:
+                            if child_relative in excluded_skill_dirs or directory_relative == Path(".") and name in fallback_skill_names:
                                 ignored.append(name)
                         return ignored
 

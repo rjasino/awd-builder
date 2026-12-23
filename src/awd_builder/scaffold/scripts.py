@@ -267,6 +267,7 @@ def run_script_with_schema(
     try:
         proc = subprocess.run(
             cmd,
+            check=False,
             input=json.dumps(payload),
             capture_output=True,
             text=True,

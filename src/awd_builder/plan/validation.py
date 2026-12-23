@@ -8,12 +8,12 @@ from typing import Any
 
 from ..core.constants import (
     ANTIGRAVITY_AGENT_MODELS,
+    DEFAULT_SCRIPT_RUNTIME,
     EVAL_ROUTE_PATTERN,
     GATE_FAIL_ACTIONS,
     GATE_KINDS,
     GATE_PHASES,
     GENERATOR_NAMES,
-    DEFAULT_SCRIPT_RUNTIME,
     ITEM_KINDS,
     NAME_PATTERN,
     OPENCODE_MODEL_PATTERN,
@@ -31,7 +31,6 @@ from .exclusions import (
     workflow_sync_exclusions,
 )
 from .model import resolve_generator_model
-
 
 _BLUEPRINT_FORBIDDEN_KEYS = ("agents", "skills", "commands", "scripts", "gates")
 

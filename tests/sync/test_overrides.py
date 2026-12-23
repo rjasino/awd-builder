@@ -1,14 +1,11 @@
 import os
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from awd_builder.cli import main  # noqa: E402
+from awd_builder.cli import main
 
 
 class OverrideInitTests(unittest.TestCase):

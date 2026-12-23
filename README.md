@@ -13,7 +13,7 @@ How it works:
 
 ## Prerequisites
 
-- **Python 3.9** or newer
+- **Python 3.12** or newer
 - **Node.js** (provides `npx`, used to install helper skills such as `skill-creator` and `command-creator`)
 - At least one supported generator CLI on your `PATH` and signed in:
   - **Claude Code** (`claude`), **OpenCode** (`opencode`), **Codex** (`codex`), or **Antigravity** (`agy`)

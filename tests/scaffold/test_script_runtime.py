@@ -20,6 +20,19 @@ from awd_builder.scaffold.scripts import (
 from awd_builder.sync.engine import sync_workflow
 from awd_builder.sync.gates import append_gate_instructions
 
+
+def _symlinks_supported():
+    """Return True when the current process may create symlinks (not true on unprivileged Windows)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            (Path(tmp) / "link").symlink_to(Path(tmp))
+        except (OSError, NotImplementedError):
+            return False
+    return True
+
+
+SYMLINKS_SUPPORTED = _symlinks_supported()
+
 _GATE = [
     {"name": "g", "kind": "script", "script": "check", "when": "before", "on_fail": "block"}
 ]
@@ -217,6 +230,8 @@ class RetrofitRuntimeTests(unittest.TestCase):
         for kind in ("absolute", "parent", "symlink", "symlink_dir"):
             for dry_run in (False, True):
                 with self.subTest(kind=kind, dry_run=dry_run), tempfile.TemporaryDirectory() as tmp:
+                    if kind.startswith("symlink") and not SYMLINKS_SUPPORTED:
+                        self.skipTest("symlinks unavailable")
                     root = Path(tmp)
                     plan = _plan()
                     self._setup_scaffolded_project(root, plan)
@@ -249,6 +264,8 @@ class RetrofitRuntimeTests(unittest.TestCase):
         for kind in ("custom", "binary", "directory", "symlink", "dangling_symlink"):
             for dry_run in (False, True):
                 with self.subTest(kind=kind, dry_run=dry_run), tempfile.TemporaryDirectory() as tmp:
+                    if (kind.endswith("symlink") or kind == "symlink") and not SYMLINKS_SUPPORTED:
+                        self.skipTest("symlinks unavailable")
                     root = Path(tmp)
                     plan = _plan()
                     self._setup_scaffolded_project(root, plan)
