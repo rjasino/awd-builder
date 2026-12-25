@@ -203,8 +203,8 @@ class MemoryScaffoldTests(unittest.TestCase):
 
             with (
                 patch("awd_builder.scaffold.workflow.run_agent", side_effect=generate_component) as run_agent,
-                patch("awd_builder.scaffold.workflow.find_executable") as find_executable,
-                patch("awd_builder.scaffold.workflow.run_checked") as run_checked,
+                patch("awd_builder.sync.engine.find_executable") as find_executable,
+                patch("awd_builder.sync.engine.run_checked") as run_checked,
                 redirect_stdout(StringIO()),
             ):
                 scaffold(plan, target, dry_run=False)
@@ -270,6 +270,24 @@ class MemoryScaffoldTests(unittest.TestCase):
                 self.assertTrue((target / CANONICAL_AGENTS / "planner.md").is_file())
                 self.assertTrue((target / CANONICAL_SKILLS / "eval-creator" / "SKILL.md").is_file())
                 self.assertFalse((target / ".agents/skills/eval-creator").exists())
+
+    def test_scaffold_fails_when_npx_missing_or_fails(self):
+        from awd_builder.core.errors import WorkflowError
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            plan = {
+                "name": "sample",
+                "generator": "claude-code",
+                "harnesses": ["claude-code"],
+                "external_skills": [{"repo": "anthropics/skills", "skill": "skill-creator"}],
+            }
+            with (
+                patch("awd_builder.sync.engine.find_executable", side_effect=WorkflowError("npx not found")),
+                redirect_stdout(StringIO()),
+            ):
+                with self.assertRaisesRegex(WorkflowError, "npx not found"):
+                    scaffold(plan, target, dry_run=False)
 
 
 if __name__ == "__main__":

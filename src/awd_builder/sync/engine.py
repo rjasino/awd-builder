@@ -1,21 +1,35 @@
 """Canonical layout migration and workflow sync execution."""
 
+from __future__ import annotations
+
 import json
 import shutil
+import tempfile
 from pathlib import Path
+from typing import Any
 
 from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_ROOT,
     CANONICAL_SKILLS,
+    EXTERNAL_SKILLS_MANIFEST,
     LEGACY_CANONICAL_AGENTS,
     LEGACY_CANONICAL_COMMANDS,
     LEGACY_CANONICAL_SKILLS,
+    TOOLS,
 )
 from ..core.errors import WorkflowError
+from ..core.harnesses import HARNESS_SPECS
+from ..core.process import find_executable, run_checked
 from ..core.report import get_reporter
-from ..plan.exclusions import is_route_excluded
+from ..plan.exclusions import (
+    is_route_excluded,
+    workflow_explicit_sync_exclusions,
+    workflow_external_skills,
+    workflow_generator,
+    workflow_harnesses,
+)
 from .manifest import SYNC_MANIFEST, adopt_existing_files, digest, load_manifest, manifest_outputs
 from .outputs import INTERNAL_FALLBACK_SKILL_PREFIXES, build_outputs, is_component_excluded
 
@@ -122,6 +136,214 @@ def ensure_plan_folders(target, folders, *, dry_run=False):
             get_reporter().info(f"  created folder {folder}")
         created.append(folder)
     return created
+
+
+def _load_external_skills_manifest(manifest_path: Path) -> dict[str, list[str]]:
+    """Load tool-owned external skill directory paths from the ownership manifest."""
+    if not manifest_path.is_file():
+        return {}
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+    if not isinstance(payload, dict) or payload.get("version") != 1:
+        return {}
+    skills = payload.get("skills")
+    if not isinstance(skills, dict):
+        return {}
+    cleaned: dict[str, list[str]] = {}
+    for name, paths in skills.items():
+        if isinstance(name, str) and isinstance(paths, list):
+            valid_paths = sorted({p for p in paths if isinstance(p, str) and p.strip()})
+            if valid_paths:
+                cleaned[name] = valid_paths
+    return cleaned
+
+
+def _save_external_skills_manifest(manifest_path: Path, skills: dict[str, list[str]]) -> None:
+    """Persist tool-owned external skill directory paths atomically."""
+    normalized = {name: sorted(set(paths)) for name, paths in sorted(skills.items()) if paths}
+    if not normalized and not manifest_path.exists():
+        return
+    manifest_text = json.dumps({"version": 1, "skills": normalized}, indent=2) + "\n"
+    try:
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        if not manifest_path.exists() or manifest_path.read_text(encoding="utf-8") != manifest_text:
+            manifest_path.write_text(manifest_text, encoding="utf-8")
+    except OSError as error:
+        raise WorkflowError(f"could not write external skills manifest {manifest_path}: {error}") from error
+
+
+def _resolve_external_skills_dirs(
+    harnesses: list[str] | tuple[str, ...],
+    generator: str,
+) -> list[str]:
+    """Return deduplicated POSIX relative skill directories for all harnesses and the generator."""
+    dirs: list[str] = []
+    for harness in harnesses:
+        spec = HARNESS_SPECS.get(harness)
+        if spec is not None and spec.skills_dir not in dirs:
+            dirs.append(spec.skills_dir)
+    if generator in TOOLS:
+        gen_dir = TOOLS[generator]["skills_dir"]
+        if gen_dir not in dirs:
+            dirs.append(gen_dir)
+    return dirs
+
+
+def _locate_staged_skill(staging_root: Path, skill: str, preferred_dir: str) -> Path | None:
+    """Locate an external skill directory produced by `npx skills add` inside staging_root."""
+    candidates = [
+        staging_root / preferred_dir / skill,
+        staging_root / ".agents/skills" / skill,
+        staging_root / ".claude/skills" / skill,
+        staging_root / ".opencode/skills" / skill,
+        staging_root / ".cursor/skills" / skill,
+    ]
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    for match in sorted(staging_root.rglob(skill)):
+        if match.is_dir():
+            return match
+    return None
+
+
+def ensure_external_skills(
+    target: Path | str,
+    plan: dict[str, Any],
+    *,
+    harnesses: list[str] | tuple[str, ...] | None = None,
+    dry_run: bool = False,
+    strict: bool = False,
+) -> list[str]:
+    """Install missing external skills across all configured harnesses and uninstall removed ones."""
+    target = Path(target).resolve()
+    reporter = get_reporter()
+    explicit_sync_exclusions = workflow_explicit_sync_exclusions(plan)
+    external_skills = [
+        (repo, skill)
+        for repo, skill in workflow_external_skills(plan)
+        if not is_route_excluded(f"skill/{skill}", explicit_sync_exclusions)
+    ]
+    generator = workflow_generator(plan)
+    resolved_harnesses = list(harnesses) if harnesses is not None else workflow_harnesses(plan)
+    target_dirs = _resolve_external_skills_dirs(resolved_harnesses, generator)
+    skills_agent = TOOLS[generator]["skills_agent"]
+    preferred_dir = TOOLS[generator]["skills_dir"]
+
+    manifest_path = target / EXTERNAL_SKILLS_MANIFEST
+    _validate_sync_destination(target, manifest_path)
+    previous_manifest = _load_external_skills_manifest(manifest_path)
+
+    desired_paths: dict[str, set[str]] = {
+        skill: {f"{skills_dir}/{skill}" for skills_dir in target_dirs}
+        for _, skill in external_skills
+    }
+
+    updated_manifest: dict[str, list[str]] = {}
+    for skill_name, tracked_paths in previous_manifest.items():
+        desired_for_skill = desired_paths.get(skill_name, set())
+        kept_for_skill: list[str] = []
+        for rel_path in tracked_paths:
+            destination = target / rel_path
+            _validate_sync_destination(target, destination)
+            if rel_path in desired_for_skill:
+                kept_for_skill.append(rel_path)
+                continue
+            if dry_run:
+                reporter.info(f"  would remove {rel_path}")
+            else:
+                if destination.is_dir():
+                    shutil.rmtree(destination)
+                elif destination.exists() or destination.is_symlink():
+                    destination.unlink()
+                reporter.info(f"  removed {rel_path}")
+        if kept_for_skill:
+            updated_manifest[skill_name] = kept_for_skill
+
+    installed: list[str] = []
+    npx: str | None = "npx" if dry_run else None
+    npx_error: WorkflowError | None = None
+
+    for repo, skill in external_skills:
+        missing_dirs: list[str] = []
+        for skills_dir in target_dirs:
+            skill_dst = target / skills_dir / skill
+            _validate_sync_destination(target, skill_dst)
+            if not skill_dst.exists():
+                missing_dirs.append(skills_dir)
+
+        if not missing_dirs:
+            reporter.info(f"  {'would keep' if dry_run else 'kept'} existing {skill}")
+            continue
+
+        args_template = [
+            npx or "npx",
+            "--yes",
+            "skills",
+            "add",
+            repo,
+            "--skill",
+            skill,
+            "-a",
+            skills_agent,
+            "--copy",
+            "-y",
+        ]
+        if dry_run:
+            reporter.info(f"  would run: {' '.join(args_template)} -> {', '.join(missing_dirs)}")
+            installed.append(skill)
+            continue
+
+        if npx_error is not None:
+            if strict:
+                raise npx_error
+            reporter.warn(f"skipped external skill '{skill}': {npx_error}")
+            continue
+
+        if npx is None:
+            try:
+                npx = find_executable("npx")
+            except WorkflowError as error:
+                npx_error = error
+                if strict:
+                    raise
+                reporter.warn(f"could not install external skill '{skill}': {error}")
+                continue
+
+        args = [npx, *args_template[1:]]
+        try:
+            with tempfile.TemporaryDirectory(prefix="awd-builder-ext-skill-") as staging:
+                staging_root = Path(staging)
+                run_checked(args, staging_root)
+                staged_skill = _locate_staged_skill(staging_root, skill, preferred_dir)
+                if staged_skill is None:
+                    raise WorkflowError(f"installer did not produce skill directory for '{skill}'")
+                tracked = list(updated_manifest.get(skill, []))
+                for skills_dir in missing_dirs:
+                    rel_path = f"{skills_dir}/{skill}"
+                    skill_dst = target / rel_path
+                    _validate_sync_destination(target, skill_dst)
+                    skill_dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(staged_skill, skill_dst)
+                    if rel_path not in tracked:
+                        tracked.append(rel_path)
+                if tracked:
+                    updated_manifest[skill] = tracked
+            reporter.info(f"  ok {skill} ({', '.join(missing_dirs)})")
+            installed.append(skill)
+        except (WorkflowError, OSError) as error:
+            if strict:
+                if isinstance(error, WorkflowError):
+                    raise
+                raise WorkflowError(f"could not install external skill '{skill}': {error}") from error
+            reporter.warn(f"could not install external skill '{skill}': {error}")
+
+    if not dry_run:
+        _save_external_skills_manifest(manifest_path, updated_manifest)
+
+    return installed
 
 
 def sync_workflow(

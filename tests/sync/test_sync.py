@@ -2,9 +2,10 @@ import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -524,6 +525,7 @@ class SyncTests(unittest.TestCase):
                 "name: sample\n"
                 "generator: claude-code\n"
                 "harnesses: [claude-code, codex]\n"
+                "external_skills: []\n"
                 "sync:\n"
                 "  exclude:\n"
                 "    - agent/draft-*\n"
@@ -555,6 +557,7 @@ class SyncTests(unittest.TestCase):
                 "name: sample\n"
                 "generator: claude-code\n"
                 "harnesses: [claude-code, codex]\n"
+                "external_skills: []\n"
                 "sync:\n"
                 "  exclude:\n"
                 "    - agent/draft-*\n"
@@ -616,13 +619,23 @@ class SyncTests(unittest.TestCase):
             )
 
             dry_out = StringIO()
-            with redirect_stdout(dry_out):
+            with (
+                patch("awd_builder.sync.engine.find_executable", return_value="npx"),
+                patch("awd_builder.sync.engine.run_checked") as run_checked,
+                redirect_stdout(dry_out),
+            ):
                 self.assertEqual(cli_main(["sync", str(target), "--dry-run"]), 0)
             self.assertIn("Would create folder: inputs", dry_out.getvalue())
             self.assertIn("Would create folder: reports/weekly", dry_out.getvalue())
             self.assertFalse((target / "inputs").exists())
+            run_checked.assert_not_called()
 
-            with redirect_stdout(StringIO()):
+            with (
+                patch("awd_builder.sync.engine.find_executable", return_value="npx"),
+                patch("awd_builder.sync.engine.run_checked"),
+                redirect_stdout(StringIO()),
+                redirect_stderr(StringIO()),
+            ):
                 self.assertEqual(cli_main(["sync", str(target)]), 0)
             self.assertTrue((target / "inputs").is_dir())
             self.assertTrue((target / "reports/weekly").is_dir())
@@ -630,6 +643,191 @@ class SyncTests(unittest.TestCase):
             self.assertFalse((target / ".claude/skills/eval-creator").exists())
             self.assertFalse((target / ".claude/skills/skill-creator").exists())
             self.assertFalse((target / ".claude/skills/command-creator").exists())
+
+    def test_sync_installs_external_skills_across_harnesses_and_deduplicates(self):
+        from awd_builder.cli import main as cli_main
+
+        def fake_npx_install(args, cwd):
+            skill_name = args[args.index("--skill") + 1]
+            # Simulate npx installing into .agents/skills/<skill> in staging cwd
+            dst = Path(cwd) / ".agents/skills" / skill_name
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "SKILL.md").write_text(f"---\nname: {skill_name}\ndescription: External\n---\n", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code, codex, antigravity, cursor]\n"
+                "external_skills:\n"
+                "  - repo: anthropics/skills\n"
+                "    skill: skill-creator\n"
+                "  - repo: softaworks/agent-toolkit\n"
+                "    skill: command-creator\n"
+                "  - repo: example/repo\n"
+                "    skill: excluded-helper\n"
+                "sync:\n"
+                "  exclude:\n"
+                "    - skill/excluded-helper\n",
+                encoding="utf-8",
+            )
+
+            dry_out = StringIO()
+            with (
+                patch("awd_builder.sync.engine.find_executable") as find_executable,
+                patch("awd_builder.sync.engine.run_checked") as run_checked,
+                redirect_stdout(dry_out),
+            ):
+                self.assertEqual(cli_main(["sync", str(target), "--dry-run"]), 0)
+            self.assertIn("skill-creator", dry_out.getvalue())
+            self.assertIn("command-creator", dry_out.getvalue())
+            self.assertNotIn("excluded-helper", dry_out.getvalue())
+            find_executable.assert_not_called()
+            run_checked.assert_not_called()
+            self.assertFalse((target / ".awd-builder/external-skills-manifest.json").exists())
+
+            with (
+                patch("awd_builder.sync.engine.find_executable", return_value="npx") as find_executable,
+                patch("awd_builder.sync.engine.run_checked", side_effect=fake_npx_install) as run_checked,
+                redirect_stdout(StringIO()),
+            ):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+
+            # Each missing skill is fetched at most once despite 4 harnesses (3 unique dirs).
+            self.assertEqual(run_checked.call_count, 2)
+            for skill_dir in (".claude/skills", ".agents/skills", ".cursor/skills"):
+                for skill_name in ("skill-creator", "command-creator"):
+                    self.assertTrue((target / skill_dir / skill_name / "SKILL.md").is_file())
+                self.assertFalse((target / skill_dir / "excluded-helper").exists())
+
+            manifest = json.loads(
+                (target / ".awd-builder/external-skills-manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["version"], 1)
+            self.assertEqual(
+                manifest["skills"]["skill-creator"],
+                [".agents/skills/skill-creator", ".claude/skills/skill-creator", ".cursor/skills/skill-creator"],
+            )
+
+            # Idempotent re-run performs zero downloads.
+            with (
+                patch("awd_builder.sync.engine.find_executable") as find_executable,
+                patch("awd_builder.sync.engine.run_checked") as run_checked,
+                redirect_stdout(StringIO()),
+            ):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+            find_executable.assert_not_called()
+            run_checked.assert_not_called()
+
+    def test_sync_uninstalls_removed_and_excluded_external_skills_safely(self):
+        from awd_builder.cli import main as cli_main
+
+        def fake_npx_install(args, cwd):
+            skill_name = args[args.index("--skill") + 1]
+            dst = Path(cwd) / ".agents/skills" / skill_name
+            dst.mkdir(parents=True, exist_ok=True)
+            (dst / "SKILL.md").write_text(f"---\nname: {skill_name}\ndescription: External\n---\n", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            plan_file = target / "workflow-plan.yaml"
+            plan_file.write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code, codex]\n"
+                "external_skills:\n"
+                "  - repo: anthropics/skills\n"
+                "    skill: skill-creator\n"
+                "  - repo: softaworks/agent-toolkit\n"
+                "    skill: command-creator\n",
+                encoding="utf-8",
+            )
+            # Pre-existing unmanaged skill directory must never be deleted.
+            unmanaged = target / ".claude/skills/user-custom"
+            unmanaged.mkdir(parents=True)
+            (unmanaged / "SKILL.md").write_text("user owned", encoding="utf-8")
+
+            with (
+                patch("awd_builder.sync.engine.find_executable", return_value="npx"),
+                patch("awd_builder.sync.engine.run_checked", side_effect=fake_npx_install),
+                redirect_stdout(StringIO()),
+            ):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+
+            # Remove command-creator, exclude skill-creator, and drop codex harness.
+            plan_file.write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code]\n"
+                "external_skills:\n"
+                "  - repo: anthropics/skills\n"
+                "    skill: skill-creator\n"
+                "sync:\n"
+                "  exclude:\n"
+                "    - skill/skill-creator\n",
+                encoding="utf-8",
+            )
+
+            dry_out = StringIO()
+            with redirect_stdout(dry_out):
+                self.assertEqual(cli_main(["sync", str(target), "--dry-run"]), 0)
+            self.assertIn("would remove", dry_out.getvalue())
+            self.assertTrue((target / ".claude/skills/command-creator").is_dir())
+            self.assertTrue((target / ".agents/skills/skill-creator").is_dir())
+
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+            self.assertFalse((target / ".claude/skills/command-creator").exists())
+            self.assertFalse((target / ".agents/skills/command-creator").exists())
+            self.assertFalse((target / ".claude/skills/skill-creator").exists())
+            self.assertFalse((target / ".agents/skills/skill-creator").exists())
+            self.assertTrue((unmanaged / "SKILL.md").is_file())
+            manifest = json.loads(
+                (target / ".awd-builder/external-skills-manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["skills"], {})
+
+    def test_sync_warns_and_continues_when_npx_missing_or_fails(self):
+        from awd_builder.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_canonical_workflow(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\n"
+                "generator: claude-code\n"
+                "harnesses: [claude-code]\n"
+                "external_skills:\n"
+                "  - repo: anthropics/skills\n"
+                "    skill: skill-creator\n",
+                encoding="utf-8",
+            )
+
+            err = StringIO()
+            with (
+                patch("awd_builder.sync.engine.find_executable", side_effect=WorkflowError("npx not found")),
+                redirect_stdout(StringIO()),
+                redirect_stderr(err),
+            ):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+            self.assertIn("warning:", err.getvalue().lower())
+            self.assertTrue((target / ".claude/agents/planner.md").is_file())
+            self.assertFalse((target / ".awd-builder/external-skills-manifest.json").exists())
+
+            err_fail = StringIO()
+            with (
+                patch("awd_builder.sync.engine.find_executable", return_value="npx"),
+                patch("awd_builder.sync.engine.run_checked", side_effect=WorkflowError("offline")),
+                redirect_stdout(StringIO()),
+                redirect_stderr(err_fail),
+            ):
+                self.assertEqual(cli_main(["sync", str(target)]), 0)
+            self.assertIn("warning:", err_fail.getvalue().lower())
+            self.assertFalse((target / ".claude/skills/skill-creator").exists())
+            self.assertFalse((target / ".awd-builder/external-skills-manifest.json").exists())
 
     def test_component_routes_yields_stem_and_frontmatter_name(self):
         with tempfile.TemporaryDirectory() as tmp:
