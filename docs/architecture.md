@@ -2,7 +2,7 @@
 
 Audience: contributors who want to understand how the code works before changing or restructuring it. For installation and day-to-day usage, see the [README](../README.md). For known problems and refactoring ideas, see [improvement-opportunities.md](improvement-opportunities.md).
 
-Documented against version `0.4.1` (`src/awd_builder/__init__.py`). Verified by running the test suite (`python -m unittest discover -s tests -t .`, 193 tests).
+Documented against version `0.6.1` (`src/awd_builder/__init__.py`). Verified by running the test suite (`python -m unittest discover -s tests -t .`, 305 tests).
 
 ---
 
@@ -49,14 +49,13 @@ awd-builder/
 │   ├── __main__.py             # python -m awd_builder
 │   ├── cli/                    # argparse root + thin command dispatchers
 │   │   ├── main.py             # build_parser(), main()
-│   │   └── commands/           # init/scaffold, blueprint, app, enhance, evals, sync, switch, overrides
-│   ├── core/                   # dependency-free primitives (errors, constants, fs, harnesses, process, state, trace)
-│   ├── plan/                   # blueprint.yaml / workflow-plan.yaml loading, validation, exclusions
-│   ├── sync/                   # markdown/TOML, overrides, capabilities, harness outputs, manifest, engine, enhance
-│   ├── evals/                  # components, cases, outcomes, runner, analysis, report, workflows
-│   ├── scaffold/               # prompts, sop_ingest, blueprint_sync, interview, manifest, memory, scripts, workflow, app
-│   ├── resources/              # bundled non-Python assets (templates/, skills/, commands/)
-│   └── lib.py, app.py, enhance.py, overrides.py, switch.py  # deprecated compatibility shims
+│   │   └── commands/           # scaffold, blueprint, app, enhance, evals, sync, switch, overrides, runs
+│   ├── core/                   # dependency-free primitives (constants, errors, fs, harnesses, process, report, state, terminal, trace)
+│   ├── plan/                   # blueprint.yaml / workflow-plan.yaml loading, model, validation, exclusions
+│   ├── sync/                   # capabilities, components, engine, enhance, gates, manifest, markdown, outputs, overrides
+│   ├── evals/                  # analysis, cases, components, outcomes, report, runner, workflows
+│   ├── scaffold/               # app, blueprint_*, enhance*, interview*, manifest, memory, prompts, reconcile, scripts, sop_ingest, workflow
+│   └── resources/              # bundled non-Python assets (templates/ + presets/, skills/, commands/)
 ├── tests/                      # mirrors src/awd_builder/ (cli/, core/, plan/, sync/, evals/, scaffold/, fixtures/)
 └── docs/                       # this documentation
 ```
@@ -66,11 +65,10 @@ awd-builder/
 - **Dependency direction**: `cli` → `{scaffold, evals, sync, plan, core}`; `{scaffold, evals}` → `{sync, plan, core}`; `{plan, sync}` → `core`; `core` imports nothing from sibling `awd_builder` packages.
 - **No private cross-imports**: modules never import underscore-prefixed names from other modules.
 - **Where to add**:
-  - **New harness**: add constants in `core/constants.py`, output formatting in `sync/outputs.py`, and override rules (if any) in `sync/overrides.py`.
+  - **New harness**: add a `HarnessSpec` in `core/harnesses.py` (`HARNESS_SPECS`), output formatting in `sync/outputs.py`, and golden/parity tests.
+  - **New custom builder skill**: add the skill directory under `resources/skills/<name>/` and register `<name>` in `CUSTOM_BUILDER_SKILLS` (`core/constants.py`).
   - **New CLI subcommand**: add a thin parser/dispatcher in `cli/commands/<name>.py`, register it in `cli/main.py`, and put domain logic in the matching package.
-  - **New eval check or report field**: update `evals/cases.py`, `evals/runner.py`, or `evals/report.py`.
-- **Compatibility shims**: `awd_builder.{lib,app,enhance,overrides,switch}` and re-exports on `sync`/`evals`/`scaffold` remain for one release (0.3.x) and are scheduled for removal in `1.0.0`.
-- `app` imports `scaffold` only for `print_step`; `sync` and `switch` import `app` lazily (inside a function) to dodge a circular import.
+  - **New eval check or report field**: update `evals/cases.py`, `evals/outcomes.py`, `evals/runner.py`, or `evals/report.py`.
 
 ---
 
@@ -85,11 +83,12 @@ Special case in `main()`: the legacy form `awd-builder evals <project>` is rewri
 | `scaffold interview [path] [--sop-file]` | `cli.commands.scaffold.run_interview_cmd` | Extract a domain-only SOP `blueprint.yaml` from SOP files or Q&A. |
 | `blueprint sync [path]` | `cli.commands.blueprint.run_sync` | Detect SOP source drift and update `blueprint.yaml`'s `sop:` section. |
 | `scaffold init [path] [--force]` | `cli.commands.scaffold.run_init` | Synthesize `workflow-plan.yaml` from `blueprint.yaml` or a `--template` preset. |
-| `scaffold run [path] [--plan] [--dry-run]` | `cli.commands.scaffold.run` -> `scaffold.workflow.scaffold` | Create folders, install helper skills, author components with the generator, sync. |
+| `scaffold run [path] [--plan] [--dry-run]` | `cli.commands.scaffold.run` -> `scaffold.workflow.scaffold` | Create folders, install helper/builder skills, author components with the generator, sync. |
+| `scaffold runtime [path] [--runtime R] [--script S] [--plan] [--dry-run]` | `cli.commands.scaffold.run_runtime` | Change script runtime (`python`, `shell`, or `node`) on an already-scaffolded workflow without touching agents, skills, or commands. |
 | `app init` / `app run` | `cli.commands.app.run_init` / `run` | Same pattern for a Spec Kit application. |
-| `sync [path] [--plan] [--force] [--dry-run] [--reset]` | `cli.commands.sync.run` -> `sync.engine.sync_workflow` | Ensure planned folders and project canonical files to harness outputs. |
+| `sync [path] [--plan] [--force] [--dry-run] [--reset]` | `cli.commands.sync.run` -> `sync.engine.sync_workflow` | Ensure planned folders, reconcile `external_skills` (workflow plans), and project canonical files to harness outputs. |
 | `switch <harness> [path] [--plan] [--force] [--dry-run]` | `cli.commands.switch.run` | Change the active `.agents/` harness, then `sync --reset`. |
-| `enhance --file F --instructions M [path]` | `cli.commands.enhance.run` | Ask the generator to edit one canonical file, then sync. |
+| `enhance [path] [--request TEXT \| --instructions M] [--scope S] [--file F]` | `cli.commands.enhance.run` -> `scaffold.enhance` | Non-destructively enhance across `auto`, `process`, `plan`, or `component` scope (`--blueprint`, `--sop-file`, `--workflow-plan`, `--approve`/`--yes`, `--force`, `--prune`, `--dry-run`), then sync. |
 | `overrides --harness H --agent A` | `cli.commands.overrides.run` | Write a commented starter override YAML. |
 | `evals init` / `evals run --harness H` / `evals diagnose` | `cli.commands.evals` | Generate cases, run routing/outcome tests, analyze failures. |
 | `runs` | `cli.commands.runs` | Log and summarize workflow run traces. |
@@ -99,19 +98,20 @@ Special case in `main()`: the legacy form `awd-builder evals <project>` is rewri
 - Signature `fn(args) -> int`. Returns `0` success, `2` for any handled error (`WorkflowError`/`OSError` printed as `error: ...` on stderr). `evals run` additionally returns `1` when routing cases fail.
 - `path` is a positional that defaults to `.` and is `.resolve()`d into `target`.
 - `--dry-run` is supported on `scaffold run`, `app run`, `sync`, `switch`, `enhance`, `evals init`, `evals run`.
-- The only custom exception is `lib.WorkflowError`; it is the control-flow mechanism for "user-facing failure".
+- The only custom exception is `core.errors.WorkflowError`; it is the control-flow mechanism for "user-facing failure".
 
 ---
 
 ## 4. `core/` & `plan/`: shared foundation
 
-Shared constants, errors, filesystem/process helpers, and state live in `core/`, while `blueprint.yaml` / `workflow-plan.yaml` loading, validation, and exclusion helpers live in `plan/` (with `lib.py` kept as a deprecated compatibility shim).
+Shared constants, errors, filesystem/process helpers, reporting, and state live in `core/`, while `blueprint.yaml` / `workflow-plan.yaml` loading, model normalization, validation, and exclusion helpers live in `plan/`.
 
 ### 4.1 Constants and registries
 
-- **File names**: `PLAN_FILE`, `APP_PLAN_FILE`, `EVAL_FILE = evals/routing.yaml`, `STATE_FILE = .awd-builder/state.json`, `MEMORY_FILE = .awd-builder/memory/memories.json`.
-- **Canonical paths** (relative `Path`s): `CANONICAL_ROOT = .awd-builder/canonical` with `agents/`, `commands/`, `skills/`. The `LEGACY_CANONICAL_*` constants are the old `.agents/{agents,commands,skills}` locations (also the real output location for `.agents/` harnesses).
-- **Package asset paths**: `PACKAGE_DIR`, `PLAN_TEMPLATE`, `APP_PLAN_TEMPLATE`, `EVAL_CREATOR_DIR`, `MEMORY_SKILL_DIR`, `MEMORY_COMMAND_FILE`.
+- **File names**: `PLAN_FILE`, `BLUEPRINT_FILE`, `APP_PLAN_FILE`, `EVAL_FILE = evals/routing.yaml`, `OUTCOME_EVAL_FILE = evals/outcomes.yaml`, `STATE_FILE = .awd-builder/state.json`, `MEMORY_FILE = .awd-builder/memory/memories.json`, `TRACE_FILE = .awd-builder/runs/trace.jsonl`.
+- **Canonical paths & manifests** (relative `Path`s): `CANONICAL_ROOT = .awd-builder/canonical` with `agents/`, `commands/`, `skills/`, `scripts/`, `gates/`, plus `CANONICAL_MANIFEST = .awd-builder/canonical-manifest.json` and `EXTERNAL_SKILLS_MANIFEST = .awd-builder/external-skills-manifest.json`. The `LEGACY_CANONICAL_*` constants are the old `.agents/{agents,commands,skills}` locations (also the real output location for `.agents/` harnesses).
+- **Package asset paths**: `PACKAGE_DIR`, `RESOURCES_DIR`, `PLAN_TEMPLATE`, `PLAN_PRESETS` (`general`, `operations`, `research`, `software`), `APP_PLAN_TEMPLATE`, `EVAL_CREATOR_DIR`, `MEMORY_SKILL_DIR`, `MEMORY_COMMAND_FILE`, `TRACE_SKILL_DIR`, `ENHANCE_SKILL_DIR`, `ENHANCE_COMMAND_FILE`.
+- **`HARNESS_SPECS`** (`core/harnesses.py`): single source of truth from which `HARNESS_NAMES`, `WORKFLOW_HARNESS_NAMES`, `HARNESS_ALIASES`, `AGENTS_DIR_HARNESSES`, `HARNESS_CAPABILITIES`, `SPEC_KIT_INTEGRATIONS`, and `HARNESS_HINTS` are derived.
 - **`TOOLS`**: registry of the four *generators* (`claude-code`, `opencode`, `codex`, `antigravity`) with `label`, `cli` executable, `skills_agent` (the `-a` value for `npx skills add`), and the native `agents_dir` / `commands_dir` / `skills_dir`.
 - **Harness sets** (these are easy to confuse):
 
@@ -124,7 +124,9 @@ Shared constants, errors, filesystem/process helpers, and state live in `core/`,
   | `AGENTS_DIR_HARNESSES` | antigravity, opencode, codex, github-copilot, pi | Harnesses that read the shared `.agents/` dir |
   | `HARNESS_ALIASES` | `agy` -> `antigravity` | CLI input normalization |
 
-- `ANTIGRAVITY_AGENT_MODELS = (inherit, flash, pro)`; `DEFAULT_EXTERNAL_SKILLS` = `skill-creator` (anthropics/skills) and `command-creator` (softaworks/agent-toolkit); `DEFAULT_EXCLUDED_ROUTES = ("skill/eval-creator",)`.
+- `ANTIGRAVITY_AGENT_MODELS = (inherit, flash, pro)`; `DEFAULT_EXTERNAL_SKILLS` = `skill-creator` (anthropics/skills) and `command-creator` (softaworks/agent-toolkit).
+- `CUSTOM_BUILDER_SKILLS = ("eval-creator",)`: single central registry driving canonical skill installation during `scaffold run`, default route exclusions (`DEFAULT_EXCLUDED_ROUTES`), and package-data checks.
+- `SCRIPT_RUNTIMES = ("python", "shell", "node")`, `DEFAULT_SCRIPT_RUNTIME = "shell"`, `GATE_KINDS = ("script", "approval")`, `GATE_PHASES = ("before", "after")`, `GATE_FAIL_ACTIONS = ("block", "escalate")`.
 
 ### 4.2 Plan validation
 
@@ -168,21 +170,23 @@ Route exclusion patterns are validated by `EVAL_ROUTE_PATTERN` and matched with 
 
 ## 5. Commands in detail
 
-### 5.1 `scaffold` (`scaffold.py`)
+### 5.1 `scaffold` (`scaffold/workflow.py`)
 
 `scaffold(plan, target, dry_run)` runs these steps in order:
 
-1. **Reserved names**: reject skill `workflow-memory` and command `memory` (built-ins).
-2. **Folders**: plan `folders` + canonical dirs + the generator's native dirs + `.awd-builder/memory`.
-3. **External skills**: for each `(repo, skill)` from `workflow_external_skills` that is not matched by `sync.exclude` and not already present in `<generator skills_dir>/<skill>`, run `npx --yes skills add <repo> --skill <skill> -a <skills_agent> --copy -y`.
-4. **`eval-creator` skill**: `copy_missing_files(EVAL_CREATOR_DIR -> <generator skills_dir>/eval-creator)`. Never overwrites.
-5. **Memory** (`install_memory_files`): copy the `workflow-memory` skill into canonical skills, the `/memory` command into canonical commands, initialize `memories.json` (`{"version": 1, "memories": []}`) and add gitignore rules. All "copy if missing".
-6. **Components**: for every agent/skill/command in the plan, `build_prompt(...)` produces a generator prompt and the target canonical path (`item_path`). If the file already exists it is **kept** (this is what makes re-runs idempotent; to regenerate, delete the canonical file). Otherwise `run_agent(generator, prompt, target, write=True, timeout=900, model=plan.model)` runs and success means exit 0 *and* the file exists. Failures are collected and raised together at the end.
-7. **Sync**: `sync_workflow(target, harnesses, active_agents_harness=..., exclusions=...)`.
+1. **SOP approval check**: if `plan.sop` is present and not `--dry-run`, require `sop.blueprint_approved: true`.
+2. **Reserved names**: reject `workflow-memory`, `memory`, `workflow-enhance`, and `enhance` (built-ins).
+3. **Folders**: plan `folders` + canonical dirs + the generator's native dirs + `.awd-builder/memory`.
+4. **External skills**: calls `sync.engine.ensure_external_skills(target, plan, harnesses=harnesses, dry_run=dry_run, strict=True)` so missing declared external skills are staged once and copied into every resolved target directory across configured harnesses (and the generator's `skills_dir` if different). Failures are fatal during scaffolding (`strict=True`).
+5. **Custom builder skills** (`CUSTOM_BUILDER_SKILLS`): for each registered skill (currently `eval-creator`), copies missing files from `resources/skills/<name>/` into `.awd-builder/canonical/skills/<name>/`. Never overwrites existing files.
+6. **Built-in runtime skills & commands**: installs `workflow-memory` + `/memory` (`install_memory_files`, initializes `memories.json` and gitignore rules), `workflow-enhance` + `/enhance` (`install_enhance_files`), and `workflow-trace` (copied into canonical skills when not `--dry-run`).
+7. **Scripts & gates**: `scaffold_scripts_and_gates` generates starter script and gate files under `.awd-builder/canonical/{scripts,gates}/` tracked in `canonical-manifest.json`, and prints warnings for unreferenced scripts.
+8. **Components**: for every agent/skill/command in the plan, `build_prompt(...)` produces a generator prompt and target canonical path. Existing files are kept (idempotent re-runs). Missing or eligible files run through `_run_guarded_agent`, which snapshots the project tree before and after invoking `run_agent` to fail if unexpected files change or symlinks are traversed. Failures are collected and raised together at the end.
+9. **Sync**: `sync_workflow(target, harnesses, active_agents_harness=..., exclusions=...)`.
 
-Prompt construction by kind: agents embed the mandatory `MEMORY_AGENT_POLICY` text and optional model frontmatter hint; skills point at `skill-creator`; commands point at `command-creator` and require `$ARGUMENTS`. All prompts end with "write exactly one file ... do not ask questions".
+Prompt construction by kind: agents embed the mandatory `MEMORY_AGENT_POLICY` text, relevant script/gate references, and optional model frontmatter hint; skills point at `skill-creator`; commands point at `command-creator` and require `$ARGUMENTS`. All prompts end with "write exactly one file ... do not ask questions".
 
-`--dry-run` prints every prompt and performs no writes or CLI calls (it does print the `npx` command it would run).
+`--dry-run` prints every prompt and performs no writes or CLI calls (it reports the `npx` command it would run).
 
 ### 5.2 `app` (`app.py`)
 
@@ -196,22 +200,30 @@ Scaffolds a GitHub Spec Kit application. Flow in `scaffold(plan, target, dry_run
 
 Harness names map to Spec Kit integration keys through `sync.SPEC_KIT_INTEGRATIONS` (e.g. `claude-code -> claude`, `cursor -> cursor-agent`, `github-copilot -> copilot`). Legacy `integration:` plans are supported (`app_harnesses` reverse-maps them; a custom unknown integration has no sync adapter).
 
-### 5.3 `sync` (`sync.py`): the translation engine
+### 5.3 `sync` (`sync/engine.py`): the translation engine
 
-This is the core of the project. See §6 for the full algorithm.
+This is the core of the project. For workflow plans, `cli/commands/sync.py` calls `ensure_external_skills(..., strict=False)` before `sync_workflow`:
+
+- Resolves deduplicated target skill directories across all configured harnesses (plus the generator's `skills_dir` if different).
+- Tracks tool-installed paths in `.awd-builder/external-skills-manifest.json` (separate from `sync-manifest.json`).
+- Installs missing declared, non-excluded external skills by running `npx --yes skills add ...` inside a temporary staging directory once per skill, then copying into every missing target directory.
+- Uninstalls only tool-tracked paths whose skill was removed from `external_skills`, matched an explicit `sync.exclude` pattern, or belonged to a removed harness directory. Unmanaged directories are never deleted.
+- Validates every destination path against escapes and symlinks.
+- On `sync` (`strict=False`), an unavailable `npx` or failed download emits a warning and canonical sync proceeds; on `scaffold run` (`strict=True`), it raises a `WorkflowError`.
+
+See §6 for the canonical sync algorithm.
 
 ### 5.4 `switch` (`switch.py`)
 
 Changes which harness owns the shared `.agents/` directory. Steps: validate harness is in the plan, `ensure_canonical_layout`, add gitignore rules, `save_state({"active_harness": harness})`, then `sync_workflow(..., reset=True)` so previously generated outputs from the old active harness are removed and regenerated. If the new harness is not an `.agents/` harness, the active `.agents/` harness is recomputed from the plan. Supports both workflow and app plans (selected by plan file name).
 
-### 5.5 `enhance` (`enhance.py`)
+### 5.5 `enhance` (`scaffold/enhance.py` and `sync/enhance.py`)
 
-1. Load plan, migrate layout, resolve `--file` to a canonical file (`_canonical_target`; legacy `.agents/...` paths are auto-remapped to `.awd-builder/canonical/...` if the remapped file exists; anything outside the three canonical roots is rejected).
-2. Read the Markdown `--instructions` file (must be non-empty).
-3. `run_agent(generator, prompt, write=True, timeout=900, model=plan.model)` with a prompt that says "edit exactly this file".
-4. Verify the file still exists, then `sync_workflow`.
+Unified non-destructive entry point supporting `--scope {auto,process,plan,component}` with either inline `--request` or Markdown `--instructions`:
 
-Note: the generator runs in the real project directory with write access and is only *instructed* to touch one file; nothing enforces it.
+- `process`: incrementally updates `blueprint.yaml` (optionally ingesting `--sop-file` inputs), patches affected entries in `workflow-plan.yaml`, patches affected canonical files, and syncs.
+- `plan`: incrementally updates `workflow-plan.yaml`, reconciles added/modified canonical files (protecting `customized`/`manual` files in `canonical-manifest.json` unless `--force`; keeping removed files unless `--prune`), and syncs.
+- `component`: patches one or more canonical files under `.awd-builder/canonical/{agents,skills,commands,scripts,gates}` (with `--file` accepting direct targets, including legacy `.agents/...` remap) and syncs.
 
 ### 5.6 `overrides` (`overrides.py`)
 
@@ -300,6 +312,8 @@ Sources are parsed by `_markdown_parts` (YAML frontmatter between `---` lines + 
 
 **Mirroring**: skills that were generated as fallbacks for Pi agents are also copied into `.claude/skills` / `.cursor/skills` when those harnesses are selected.
 
+**Gates & capabilities**: `sync/gates.py` matches gate `applies_to` patterns against `agent/<name>` and `command/<name>` routes and appends a `## Mandatory Gates` section into rendered outputs (canonical `scripts/` and `gates/` directories are not copied into harness folders). `sync/capabilities.py` renders capability warnings/reports (`format_capability_report`).
+
 ### 6.3 The "active `.agents/` harness" concept
 
 Antigravity, OpenCode, Codex, GitHub Copilot and Pi all read the shared `.agents/` directory, but several of them write *different content* to the same paths (for example Antigravity agents vs. fallback skills). To avoid collisions only one harness at a time is allowed to emit `.agents/` files:
@@ -344,14 +358,17 @@ Antigravity, OpenCode, Codex, GitHub Copilot and Pi all read the shared `.agents
 <project>/
 ├── workflow-plan.yaml / app-workflow-plan.yaml     # user input (commit)
 ├── .awd-builder/
-│   ├── canonical/{agents,commands,skills}/         # source of truth (commit)
-│   ├── overrides/<harness>/agents/<name>.yaml      # per-harness metadata (commit)
-│   ├── sync-manifest.json                          # generated-output ownership (commit or ignore, team choice)
-│   ├── state.json                                  # active harness; gitignored
-│   └── memory/memories.json                        # private memory; gitignored
-├── evals/{routing.yaml, results.json, results.md}  # evals
-├── .claude/ .opencode/ .codex/ .cursor/ .github/ .pi/ .agents/   # generated harness outputs
-└── <plan folders>/                                 # e.g. docs, scripts
+│   ├── canonical/{agents,commands,skills,scripts,gates}/  # source of truth (commit)
+│   ├── overrides/<harness>/agents/<name>.yaml           # per-harness metadata (commit)
+│   ├── canonical-manifest.json                          # canonical provenance (generated vs. customized)
+│   ├── external-skills-manifest.json                    # tool-owned external skill directories
+│   ├── sync-manifest.json                               # generated-output ownership (commit or ignore, team choice)
+│   ├── state.json                                       # active harness; gitignored
+│   ├── runs/trace.jsonl                                 # run traces; gitignored
+│   └── memory/memories.json                             # private memory; gitignored
+├── evals/{routing.yaml, outcomes.yaml, results.json, results.md}  # evals
+├── .claude/ .opencode/ .codex/ .cursor/ .github/ .pi/ .agents/    # generated harness outputs
+└── <plan folders>/                                                # e.g. docs, scripts
 ```
 
 Generator-native dirs (`.claude/skills`, ...) also hold third-party skills installed by `npx skills` and the `eval-creator` skill; these are **not canonical** and are only synced to other harnesses if copied into `.awd-builder/canonical/skills`.
@@ -362,11 +379,15 @@ Generator-native dirs (`.claude/skills`, ...) also hold third-party skills insta
 
 | Asset | Role | Consumed by |
 | --- | --- | --- |
-| `templates/workflow-plan.template.yaml` | Annotated sample plan | `scaffold init` |
+| `templates/workflow-plan.template.yaml` | Annotated sample plan (explicitly declares default `external_skills`) | `scaffold init` |
+| `templates/presets/{operations,research,software}.yaml` | Domain preset workflow plans (explicitly declare default `external_skills`) | `scaffold init --template` |
 | `templates/app-workflow-plan.template.yaml` | Sample app plan | `app init` |
-| `skills/eval-creator/` | Prompts the generator to write `evals/routing.yaml` | copied by `scaffold`; read by `evals init` |
+| `skills/eval-creator/` | Custom builder skill registered in `CUSTOM_BUILDER_SKILLS`; prompts the generator to write `evals/routing.yaml` | copied to canonical skills by `scaffold`; read by `evals init` |
 | `skills/workflow-memory/` | Consent-based memory protocol (remember, recall, forget, compact, export, import) | copied into canonical skills by `scaffold` |
-| `commands/memory.md` | `/memory` command that fronts the skill | copied into canonical commands by `scaffold` |
+| `skills/workflow-enhance/` | Built-in skill backing `/enhance` | copied into canonical skills by `scaffold` |
+| `skills/workflow-trace/` | Built-in skill supporting run tracing | copied into canonical skills by `scaffold` |
+| `commands/memory.md` | `/memory` command that fronts `workflow-memory` | copied into canonical commands by `scaffold` |
+| `commands/enhance.md` | `/enhance` command that fronts `workflow-enhance` | copied into canonical commands by `scaffold` |
 
 Package data is declared in `pyproject.toml` (`[tool.setuptools.package-data]`); a new asset directory must be added there or it will not ship.
 
@@ -387,17 +408,15 @@ awd-builder --help
 
 Run tests anytime with `python -m unittest discover -s tests` (the suite uses `unittest`; `pytest` is not required but can run them).
 
-| File | Covers |
+| Directory | Covers |
 | --- | --- |
-| `test_cli.py` | default paths, `evals` legacy rewrite, `--harness` requirement |
-| `test_lib.py` | `run_agent` / `run_codex_eval` command shapes per generator, eval-harness CLI check |
-| `test_harness_plans.py` | plan validation: harnesses, generators, models, `sync.exclude`, `evals.exclude`, `external_skills` |
-| `test_scaffold_memory.py` | scaffold flow, idempotent re-runs, memory install, gitignore, prompts, reserved names |
-| `test_sync.py` | output mapping per harness, manifest/conflicts, `--reset`, overrides, `switch`, legacy migration, `sync.exclude` |
-| `test_overrides.py` | override file creation |
-| `test_enhance.py` | enhance flow, dry run, path restriction |
-| `test_app.py` | Spec Kit scaffolding with mocked `specify`/`uv` |
-| `test_evals.py` | inventory, exclusions, fallback-route normalization, isolation, results/summary, init/diagnose |
+| `tests/cli/` | default paths, `evals` legacy rewrite, `--harness`, help snapshots, error handling, SOP/blueprint/multiformat/switch CLI tests |
+| `tests/core/` | `HARNESS_SPECS`, `run_agent` / `run_codex_eval` command shapes, reporter, run trace logging |
+| `tests/plan/` | plan kind detection, model normalization, validation edges, exclusions, SOP/blueprint validation |
+| `tests/sync/` | output mapping, golden outputs & parity, manifest/conflicts, `--reset`, `external_skills` sync/uninstall/offline, overrides, capabilities, component loading |
+| `tests/evals/` | routing inventory, exclusions, fallback-route normalization, isolation, results/summary, outcome & negative gate evals |
+| `tests/scaffold/` | scaffold flow, guarded writes, `CUSTOM_BUILDER_SKILLS`, memory install, SOP interview & blueprint sync, scripts/gates & `scaffold runtime`, unified `enhance`, Spec Kit `app` |
+| `tests/` root | `test_install_script.py`, `test_package_data.py`, `test_structure.py` |
 
 External CLIs (`claude`, `codex`, `agy`, `opencode`, `npx`, `uv`, `specify`) are mocked; no test requires them.
 
@@ -408,6 +427,7 @@ External CLIs (`claude`, `codex`, `agy`, `opencode`, `npx`, `uv`, `specify`) are
 | I want to... | Edit |
 | --- | --- |
 | Add a new output harness | `core/harnesses.py` (`HARNESS_SPECS` — `HARNESS_NAMES`, `WORKFLOW_HARNESS_NAMES`, `HARNESS_ALIASES`, `AGENTS_DIR_HARNESSES`, `HARNESS_CAPABILITIES`, `SPEC_KIT_INTEGRATIONS`, and `HARNESS_HINTS` are derived from it), `sync/outputs.py` (`_AGENT_WRITERS`, `_COMMAND_WRITERS`), plan templates, and golden/parity tests (`tests/sync/test_golden_outputs.py`, `tests/core/test_harnesses.py`) |
+| Add a new custom builder skill | `core/constants.py` (`CUSTOM_BUILDER_SKILLS`), `resources/skills/<name>/`, and `pyproject.toml` package-data if needed |
 | Add a new generator CLI | `core/constants.py` (`TOOLS`), `core/process.py` (`run_agent`), `plan/validation.py` model rules if needed |
 | Make a new harness evaluable | `core/constants.py` (`EVAL_HARNESS_NAMES`), `core/process.py` (`run_agent`) |
 | Change how canonical components are loaded | `sync/components.py` (`Component`, `load_canonical_components`), consumed by `sync/outputs.py`, `sync/overrides.py`, and `evals/components.py` |

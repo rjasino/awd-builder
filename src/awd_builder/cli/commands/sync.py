@@ -6,7 +6,7 @@ from ...core.errors import WorkflowError
 from ...core.harnesses import resolve_active_agents_harness
 from ...plan.loader import load_normalized_plan, resolve_plan_file
 from ...sync.capabilities import format_capability_report
-from ...sync.engine import ensure_canonical_layout, ensure_plan_folders, sync_workflow
+from ...sync.engine import ensure_canonical_layout, ensure_external_skills, ensure_plan_folders, sync_workflow
 from ...sync.manifest import SYNC_MANIFEST, load_manifest, manifest_outputs
 from ...sync.outputs import build_outputs
 
@@ -27,6 +27,8 @@ def run(args):
     exclusions = list(normalized.exclusions)
     if args.dry_run:
         ensure_plan_folders(target, plan.get("folders") or [], dry_run=True)
+        if normalized.kind == "workflow":
+            ensure_external_skills(target, plan, harnesses=harnesses, dry_run=True, strict=False)
         ensure_canonical_layout(target, dry_run=True, exclusions=exclusions)
         outputs, warnings = build_outputs(
             target,
@@ -51,6 +53,8 @@ def run(args):
     if report:
         print(report)
     ensure_plan_folders(target, plan.get("folders") or [], dry_run=False)
+    if normalized.kind == "workflow":
+        ensure_external_skills(target, plan, harnesses=harnesses, dry_run=False, strict=False)
     sync_workflow(
         target,
         harnesses,

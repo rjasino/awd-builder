@@ -12,6 +12,19 @@ from awd_builder.core.errors import WorkflowError  # noqa: E402
 from awd_builder.scaffold.workflow import scaffold  # noqa: E402
 
 
+def _symlinks_supported():
+    """Return True when the current process may create symlinks (not true on unprivileged Windows)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            (Path(tmp) / "link").symlink_to(Path(tmp))
+        except (OSError, NotImplementedError):
+            return False
+    return True
+
+
+SYMLINKS_SUPPORTED = _symlinks_supported()
+
+
 def _minimal_plan(*, with_script=False):
     plan = {
         "name": "safety-test",
@@ -73,6 +86,7 @@ class ScaffoldSnapshotGuardTests(unittest.TestCase):
             with self.assertRaisesRegex(WorkflowError, r"stray\.txt"):
                 scaffold(_minimal_plan(), self.target, dry_run=False)
 
+    @unittest.skipUnless(SYMLINKS_SUPPORTED, "symlinks unavailable")
     def test_scaffold_fails_when_generator_creates_unexpected_symlink(self):
         def symlink_agent(_tool, _prompt, cwd, **_kwargs):
             out = cwd / ".awd-builder" / "canonical" / "agents" / "planner.md"
@@ -85,6 +99,7 @@ class ScaffoldSnapshotGuardTests(unittest.TestCase):
             with self.assertRaisesRegex(WorkflowError, r"stray-link"):
                 scaffold(_minimal_plan(), self.target, dry_run=False)
 
+    @unittest.skipUnless(SYMLINKS_SUPPORTED, "symlinks unavailable")
     def test_scaffold_fails_when_generator_writes_expected_file_as_symlink(self):
         with tempfile.TemporaryDirectory() as external_tmp:
             external_file = Path(external_tmp) / "outside.md"

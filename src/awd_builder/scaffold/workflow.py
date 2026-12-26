@@ -8,11 +8,11 @@ from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
+    CUSTOM_BUILDER_SKILLS,
     ENHANCE_SKILL_NAME,
-    EVAL_CREATOR_DIR,
-    EVAL_CREATOR_SKILL_NAME,
     MEMORY_DIR,
     MEMORY_SKILL_NAME,
+    RESOURCES_DIR,
     TOOLS,
     TRACE_SKILL_DIR,
     TRACE_SKILL_NAME,
@@ -20,7 +20,7 @@ from ..core.constants import (
 )
 from ..core.errors import WorkflowError
 from ..core.harnesses import resolve_active_agents_harness
-from ..core.process import find_executable, run_agent, run_checked
+from ..core.process import run_agent
 from ..core.report import get_reporter
 from ..plan.exclusions import (
     component_sop_steps,
@@ -34,7 +34,7 @@ from ..plan.exclusions import (
     workflow_sync_exclusions,
 )
 from ..plan.model import resolve_generator_model
-from ..sync.engine import sync_workflow
+from ..sync.engine import ensure_external_skills, sync_workflow
 from ..sync.gates import matching_gates
 from .enhance import install_enhance_files
 from .manifest import (
@@ -173,30 +173,18 @@ def scaffold(plan, target, dry_run):
     ]
     if external_skills:
         print_step(f"External skills ({', '.join(skill for _, skill in external_skills)})")
-        npx = "npx" if dry_run else None
-        for repo, skill in external_skills:
-            skill_dst = target / tool["skills_dir"] / skill
-            if skill_dst.exists():
-                reporter.info(f"  {'would keep' if dry_run else 'kept'} existing {skill}")
-                continue
-            if npx is None:
-                npx = find_executable("npx")
-            args = [npx, "--yes", "skills", "add", repo, "--skill", skill, "-a", tool["skills_agent"], "--copy", "-y"]
-            if dry_run:
-                reporter.info(f"  would run: {' '.join(args)}")
-            else:
-                run_checked(args, target)
-                reporter.info(f"  ok {skill}")
+        ensure_external_skills(target, plan, harnesses=harnesses, dry_run=dry_run, strict=True)
 
-    print_step("Local skill: eval-creator")
-    eval_dst = target / CANONICAL_SKILLS / EVAL_CREATOR_SKILL_NAME
-    if dry_run:
-        reporter.info(f"  would copy missing files from {EVAL_CREATOR_DIR} to {eval_dst} (existing files kept)")
-    else:
-        if copy_missing_files(EVAL_CREATOR_DIR, eval_dst):
-            reporter.info(f"  installed missing files in {eval_dst.relative_to(target)}")
+    for skill_name in CUSTOM_BUILDER_SKILLS:
+        print_step(f"Local skill: {skill_name}")
+        skill_src = RESOURCES_DIR / "skills" / skill_name
+        skill_dst = target / CANONICAL_SKILLS / skill_name
+        if dry_run:
+            reporter.info(f"  would copy missing files from {skill_src} to {skill_dst} (existing files kept)")
+        elif copy_missing_files(skill_src, skill_dst):
+            reporter.info(f"  installed missing files in {skill_dst.relative_to(target)}")
         else:
-            reporter.info(f"  kept existing {eval_dst.relative_to(target)}")
+            reporter.info(f"  kept existing {skill_dst.relative_to(target)}")
 
     install_memory_files(target, tool, dry_run)
     install_enhance_files(target, dry_run)

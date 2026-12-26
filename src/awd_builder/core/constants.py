@@ -34,6 +34,7 @@ CANONICAL_SKILLS = CANONICAL_ROOT / "skills"
 CANONICAL_SCRIPTS = CANONICAL_ROOT / "scripts"
 CANONICAL_GATES = CANONICAL_ROOT / "gates"
 CANONICAL_MANIFEST = Path(".awd-builder/canonical-manifest.json")
+EXTERNAL_SKILLS_MANIFEST = Path(".awd-builder/external-skills-manifest.json")
 LEGACY_CANONICAL_AGENTS = Path(".agents/agents")
 LEGACY_CANONICAL_COMMANDS = Path(".agents/commands")
 LEGACY_CANONICAL_SKILLS = Path(".agents/skills")
@@ -135,7 +136,10 @@ DEFAULT_EXTERNAL_SKILLS = (
     ("anthropics/skills", "skill-creator"),
     ("softaworks/agent-toolkit", "command-creator"),
 )
-DEFAULT_EXCLUDED_ROUTES = (f"skill/{EVAL_CREATOR_SKILL_NAME}",)
+CUSTOM_BUILDER_SKILLS: tuple[str, ...] = (EVAL_CREATOR_SKILL_NAME,)
+DEFAULT_EXCLUDED_ROUTES: tuple[str, ...] = tuple(
+    f"skill/{name}" for name in CUSTOM_BUILDER_SKILLS
+)
 
 CAPABILITY_LEVELS = ("native", "instruction", "partial", "unsupported")
 

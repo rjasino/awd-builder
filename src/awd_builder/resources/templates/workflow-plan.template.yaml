@@ -60,14 +60,14 @@ model: sonnet
 sync:
   exclude: []
 
-# Optional third-party skills to install via `npx skills add` during `scaffold run`.
-# Omit this to install the default helpers (skill-creator and command-creator),
-# or set `external_skills: []` to skip installing external skills.
-# external_skills:
-#   - repo: anthropics/skills
-#     skill: skill-creator
-#   - repo: softaworks/agent-toolkit
-#     skill: command-creator
+# Third-party skills installed via `npx skills add` during `scaffold run` and `sync`.
+# Removed or excluded entries previously installed by awd-builder are uninstalled on `sync`.
+# Set `external_skills: []` to skip installing external skills.
+external_skills:
+  - repo: anthropics/skills
+    skill: skill-creator
+  - repo: softaworks/agent-toolkit
+    skill: command-creator
 
 # Canonical routes or wildcard patterns to leave out of routing eval generation and runs.
 # Note: skill/eval-creator and configured external skills are excluded by default,

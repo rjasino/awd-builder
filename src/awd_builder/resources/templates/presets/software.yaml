@@ -11,6 +11,14 @@ model: sonnet
 sync:
   exclude: []
 
+# Third-party skills installed via `npx skills add` during `scaffold run` and `sync`.
+# Removed or excluded entries previously installed by awd-builder are uninstalled on `sync`.
+external_skills:
+  - repo: anthropics/skills
+    skill: skill-creator
+  - repo: softaworks/agent-toolkit
+    skill: command-creator
+
 evals:
   exclude: []
 

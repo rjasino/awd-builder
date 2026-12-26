@@ -38,7 +38,7 @@ uv tool install git+https://github.com/rjasino/awd-builder.git
 To pin a specific release tag:
 
 ```bash
-pipx install git+https://github.com/rjasino/awd-builder.git@v0.3.0
+pipx install git+https://github.com/rjasino/awd-builder.git@v0.6.1
 ```
 
 Upgrade an existing installation with:
@@ -142,13 +142,20 @@ If you add an already-synced component to `sync.exclude` later, run `awd-builder
 
 #### Customizing helper skills (`external_skills`)
 
-By default, `scaffold run` installs `skill-creator` and `command-creator` via `npx skills add` for the selected generator. You can customize this list or set `external_skills: []` to skip installing external skills:
+Workflow plan templates explicitly declare `skill-creator` and `command-creator` under `external_skills`. Both `scaffold run` and `sync` install missing declared external skills via `npx skills add` across all configured harness skill directories (plus the generator's skill directory if it differs), deduplicating shared directories so each missing skill is fetched at most once.
 
 ```yaml
 external_skills:
   - repo: anthropics/skills
     skill: skill-creator
+  - repo: softaworks/agent-toolkit
+    skill: command-creator
 ```
+
+- **Omitting `external_skills`** keeps backward compatibility and falls back to the built-in defaults (`skill-creator` and `command-creator`).
+- **Setting `external_skills: []`** disables installation and uninstalls previously tool-tracked external skills on the next `sync`.
+- **Safe uninstall**: Tool-installed external skill paths are tracked in `.awd-builder/external-skills-manifest.json` (separate from `sync-manifest.json`). Removing an entry from `external_skills`, adding it to `sync.exclude`, or removing a harness deletes only tool-tracked copies and leaves unmanaged directories untouched.
+- **Offline behavior**: `sync` warns and continues syncing canonical files if `npx` is unavailable or a download fails, while `scaffold run` fails with an actionable error because helper skills are required for scaffolding.
 
 #### Passing arguments to commands
 
@@ -218,9 +225,9 @@ Non-destructive protections:
 
 #### Syncing and conflict protection
 
-Run `awd-builder sync` after editing canonical files or `workflow-plan.yaml`.
+Run `awd-builder sync` after editing canonical files or `workflow-plan.yaml`. For workflow plans, `sync` also installs missing `external_skills` and removes previously tracked copies that were removed from the plan or excluded.
 
-`awd-builder` tracks generated outputs in `.awd-builder/sync-manifest.json`. If you manually edited a generated harness file (or an untracked file exists at the destination), `sync` stops rather than overwriting your changes.
+`awd-builder` tracks generated outputs in `.awd-builder/sync-manifest.json` (and tool-installed external skills in `.awd-builder/external-skills-manifest.json`). If you manually edited a generated harness file (or an untracked file exists at the destination), `sync` stops rather than overwriting your changes.
 
 - Review the conflict, then use `awd-builder sync --force` if you want to overwrite local changes.
 - To clean up stale outputs (for example, after removing a component or harness from `workflow-plan.yaml`) and rebuild cleanly, preview and run a reset:
@@ -404,6 +411,7 @@ gates:
 - Instead, `sync` matches each gate's `applies_to` patterns against `agent/<name>` and `command/<name>` routes (gates targeting `skill/<name>` are not injected) and appends a `## Mandatory Gates` section directly into the rendered agent/command files (or `awd-agent-*` / `awd-command-*` skill fallbacks).
 - At runtime, the agent or command triggers the script in `.awd-builder/canonical/scripts/<name>/` with JSON on `stdin` (or requests explicit user approval for `approval` gates) according to the `when` (`before` / `after`) and `on_fail` (`block` / `escalate`) rules.
 - Harnesses that rely on prompt-level enforcement rather than native hooks surface a warning during `sync`.
+- To switch the script runtime on an already-scaffolded workflow without touching agents, skills, or commands, run `awd-builder scaffold runtime --runtime <python|shell|node>` (or target one script with `--script <name>`).
 
 ---
 
@@ -417,6 +425,7 @@ gates:
 | `awd-builder blueprint sync [p]`                             | Detect SOP source drift and reconcile `blueprint.yaml` without modifying SOP files or `workflow-plan.yaml` |
 | `awd-builder scaffold init [p]`                              | Synthesize `workflow-plan.yaml` from `blueprint.yaml`, or write a starter `--template` preset               |
 | `awd-builder scaffold run [p]`                               | Generate missing canonical files and sync selected harnesses                                                |
+| `awd-builder scaffold runtime [p]`                           | Change script runtime (`python`, `shell`, or `node`) on an already-scaffolded workflow                      |
 | `awd-builder enhance [p] [--request TEXT \| --instructions PLAN.md]` | Non-destructively enhance across `process`, `plan`, or `component` scope (`--file`, `--scope`, `--force`, `--prune`), then sync |
 | `awd-builder sync [p]`                                       | Sync `.awd-builder/canonical/` components to selected harnesses                                             |
 | `awd-builder sync [p] --reset`                               | Remove manifest-tracked outputs, then rebuild them                                                          |
@@ -442,10 +451,13 @@ gates:
 ├── .awd-builder/
 │   ├── canonical/{agents,skills,commands,scripts,gates}/  # Canonical source of truth (edit & commit)
 │   ├── overrides/<harness>/agents/    # Per-harness agent metadata overrides (commit)
+│   ├── canonical-manifest.json        # Tracks canonical file provenance (generated vs. customized)
+│   ├── external-skills-manifest.json  # Tracks tool-installed external skill directories
 │   ├── sync-manifest.json             # Tracks generated files for conflict detection
 │   ├── state.json                     # Active .agents/ harness (gitignored)
+│   ├── runs/trace.jsonl               # Workflow run traces (gitignored)
 │   └── memory/memories.json           # Private project memory (gitignored)
-├── evals/                             # routing.yaml, results.json, results.md
+├── evals/                             # routing.yaml, outcomes.yaml, results.json, results.md
 └── .claude/ .opencode/ .codex/ .cursor/ .github/ .pi/ .agents/  # Synced harness outputs
 ```
 
@@ -479,7 +491,7 @@ py -3.13 -m venv "$testRoot\venv"
 & "$testRoot\venv\Scripts\awd-builder.exe" scaffold run "C:\path\to\test-project" --dry-run
 ```
 
-After reviewing the dry run, omit `--dry-run` to scaffold the test project. Change `3.13` to an installed Python version `3.9` or newer (or use `python -m venv "$testRoot\venv"`) if needed. This environment uses the current source checkout and does not replace the global CLI. Removing it does **not** undo files written to the test project.
+After reviewing the dry run, omit `--dry-run` to scaffold the test project. Change `3.13` to an installed Python version `3.12` or newer (or use `python -m venv "$testRoot\venv"`) if needed. This environment uses the current source checkout and does not replace the global CLI. Removing it does **not** undo files written to the test project.
 
 When finished, remove only the temporary environment:
 

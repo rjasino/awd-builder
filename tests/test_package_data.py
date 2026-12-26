@@ -6,13 +6,14 @@ from pathlib import Path
 
 from awd_builder.core.constants import (
     APP_PLAN_TEMPLATE,
+    CUSTOM_BUILDER_SKILLS,
     ENHANCE_COMMAND_FILE,
     ENHANCE_SKILL_DIR,
-    EVAL_CREATOR_DIR,
     MEMORY_COMMAND_FILE,
     MEMORY_SKILL_DIR,
     PLAN_PRESETS,
     PLAN_TEMPLATE,
+    RESOURCES_DIR,
     TRACE_SKILL_DIR,
 )
 from awd_builder.plan.loader import load_plan
@@ -23,7 +24,7 @@ class PackageDataTests(unittest.TestCase):
         files = [
             PLAN_TEMPLATE,
             APP_PLAN_TEMPLATE,
-            EVAL_CREATOR_DIR / "SKILL.md",
+            *(RESOURCES_DIR / "skills" / name / "SKILL.md" for name in CUSTOM_BUILDER_SKILLS),
             MEMORY_SKILL_DIR / "SKILL.md",
             TRACE_SKILL_DIR / "SKILL.md",
             ENHANCE_SKILL_DIR / "SKILL.md",
@@ -41,6 +42,11 @@ class PackageDataTests(unittest.TestCase):
             with self.subTest(preset=preset_name):
                 plan = load_plan(path)
                 self.assertIn("name", plan)
+                self.assertIn("external_skills", plan)
+                self.assertGreater(len(plan["external_skills"]), 0)
+                for entry in plan["external_skills"]:
+                    self.assertIn("repo", entry)
+                    self.assertIn("skill", entry)
 
     def test_pyproject_package_data_includes_all_bundled_skills(self):
         repo_root = Path(__file__).resolve().parent.parent
