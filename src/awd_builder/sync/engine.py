@@ -33,6 +33,7 @@ from ..plan.exclusions import (
 )
 from .manifest import SYNC_MANIFEST, adopt_existing_files, digest, load_manifest, manifest_outputs
 from .outputs import INTERNAL_FALLBACK_SKILL_PREFIXES, build_outputs, is_component_excluded
+from .staged_skills import locate_staged_skill, validate_staged_skill
 
 
 def ensure_canonical_layout(target, *, dry_run=False, exclusions=()):
@@ -209,46 +210,6 @@ def _resolve_external_skills_dirs(
     return dirs
 
 
-def _locate_staged_skill(staging_root: Path, skill: str, preferred_dir: str) -> Path | None:
-    """Locate an external skill directory produced by `npx skills add` inside staging_root."""
-    candidates = [
-        staging_root / preferred_dir / skill,
-        staging_root / ".agents/skills" / skill,
-        staging_root / ".claude/skills" / skill,
-        staging_root / ".opencode/skills" / skill,
-        staging_root / ".cursor/skills" / skill,
-    ]
-    for candidate in candidates:
-        if candidate.is_dir():
-            return candidate
-    for match in sorted(staging_root.rglob(skill)):
-        if match.is_dir():
-            return match
-    return None
-
-
-def _validate_staged_skill(staging_root: Path, staged_skill: Path) -> None:
-    """Reject staged skill symlinks so copies cannot read outside the staging tree."""
-    try:
-        relative = staged_skill.relative_to(staging_root)
-    except ValueError as error:
-        raise WorkflowError(f"staged skill escapes temporary directory: {staged_skill}") from error
-
-    current = staging_root
-    if current.is_symlink():
-        raise WorkflowError(f"staged skill path contains a symlink: {current}")
-    for part in relative.parts:
-        current /= part
-        if current.is_symlink():
-            raise WorkflowError(f"staged skill path contains a symlink: {current}")
-
-    for root, dirs, files in os.walk(staged_skill, followlinks=False):
-        for name in (*dirs, *files):
-            entry = Path(root) / name
-            if entry.is_symlink():
-                raise WorkflowError(f"staged skill contains a symlink: {entry}")
-
-
 def ensure_external_skills(
     target: Path | str,
     plan: dict[str, Any],
@@ -357,10 +318,10 @@ def ensure_external_skills(
             with tempfile.TemporaryDirectory(prefix="awd-builder-ext-skill-") as staging:
                 staging_root = Path(staging)
                 run_checked(args, staging_root)
-                staged_skill = _locate_staged_skill(staging_root, skill, preferred_dir)
+                staged_skill = locate_staged_skill(staging_root, skill, preferred_dir)
                 if staged_skill is None:
                     raise WorkflowError(f"installer did not produce skill directory for '{skill}'")
-                _validate_staged_skill(staging_root, staged_skill)
+                validate_staged_skill(staging_root, staged_skill)
                 tracked = list(updated_manifest.get(skill, []))
                 for skills_dir in missing_dirs:
                     rel_path = f"{skills_dir}/{skill}"
