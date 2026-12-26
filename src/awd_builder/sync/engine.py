@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -166,12 +167,29 @@ def _save_external_skills_manifest(manifest_path: Path, skills: dict[str, list[s
     if not normalized and not manifest_path.exists():
         return
     manifest_text = json.dumps({"version": 1, "skills": normalized}, indent=2) + "\n"
+    temporary_path = None
     try:
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         if not manifest_path.exists() or manifest_path.read_text(encoding="utf-8") != manifest_text:
-            manifest_path.write_text(manifest_text, encoding="utf-8")
-    except OSError as error:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=manifest_path.parent,
+                prefix=f".{manifest_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary_file:
+                temporary_path = Path(temporary_file.name)
+                temporary_file.write(manifest_text)
+            os.replace(temporary_path, manifest_path)
+    except (OSError, UnicodeError) as error:
         raise WorkflowError(f"could not write external skills manifest {manifest_path}: {error}") from error
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _resolve_external_skills_dirs(
@@ -207,6 +225,28 @@ def _locate_staged_skill(staging_root: Path, skill: str, preferred_dir: str) -> 
         if match.is_dir():
             return match
     return None
+
+
+def _validate_staged_skill(staging_root: Path, staged_skill: Path) -> None:
+    """Reject staged skill symlinks so copies cannot read outside the staging tree."""
+    try:
+        relative = staged_skill.relative_to(staging_root)
+    except ValueError as error:
+        raise WorkflowError(f"staged skill escapes temporary directory: {staged_skill}") from error
+
+    current = staging_root
+    if current.is_symlink():
+        raise WorkflowError(f"staged skill path contains a symlink: {current}")
+    for part in relative.parts:
+        current /= part
+        if current.is_symlink():
+            raise WorkflowError(f"staged skill path contains a symlink: {current}")
+
+    for root, dirs, files in os.walk(staged_skill, followlinks=False):
+        for name in (*dirs, *files):
+            entry = Path(root) / name
+            if entry.is_symlink():
+                raise WorkflowError(f"staged skill contains a symlink: {entry}")
 
 
 def ensure_external_skills(
@@ -320,21 +360,22 @@ def ensure_external_skills(
                 staged_skill = _locate_staged_skill(staging_root, skill, preferred_dir)
                 if staged_skill is None:
                     raise WorkflowError(f"installer did not produce skill directory for '{skill}'")
+                _validate_staged_skill(staging_root, staged_skill)
                 tracked = list(updated_manifest.get(skill, []))
                 for skills_dir in missing_dirs:
                     rel_path = f"{skills_dir}/{skill}"
                     skill_dst = target / rel_path
                     _validate_sync_destination(target, skill_dst)
                     skill_dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copytree(staged_skill, skill_dst)
                     if rel_path not in tracked:
                         tracked.append(rel_path)
-                if tracked:
                     updated_manifest[skill] = tracked
+                    shutil.copytree(staged_skill, skill_dst)
             reporter.info(f"  ok {skill} ({', '.join(missing_dirs)})")
             installed.append(skill)
         except (WorkflowError, OSError) as error:
             if strict:
+                _save_external_skills_manifest(manifest_path, updated_manifest)
                 if isinstance(error, WorkflowError):
                     raise
                 raise WorkflowError(f"could not install external skill '{skill}': {error}") from error

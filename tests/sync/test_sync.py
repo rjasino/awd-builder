@@ -829,6 +829,101 @@ class SyncTests(unittest.TestCase):
             self.assertFalse((target / ".claude/skills/skill-creator").exists())
             self.assertFalse((target / ".awd-builder/external-skills-manifest.json").exists())
 
+    def test_external_skill_install_rejects_staged_symlinks(self):
+        from awd_builder.sync.engine import ensure_external_skills
+
+        def fake_npx_install(args, cwd):
+            staged = Path(cwd) / ".agents/skills/skill-creator"
+            staged.mkdir(parents=True)
+            (staged / "SKILL.md").symlink_to(outside_file)
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            outside_file = target / "private.txt"
+            outside_file.write_text("private data", encoding="utf-8")
+            plan = {
+                "generator": "claude-code",
+                "external_skills": [{"repo": "anthropics/skills", "skill": "skill-creator"}],
+            }
+
+            with (
+                patch("awd_builder.sync.engine.find_executable", return_value="npx"),
+                patch("awd_builder.sync.engine.run_checked", side_effect=fake_npx_install),
+                redirect_stdout(StringIO()),
+            ):
+                self.assertEqual(ensure_external_skills(target, plan), [])
+
+            self.assertFalse((target / ".claude/skills/skill-creator").exists())
+            self.assertFalse((target / ".awd-builder/external-skills-manifest.json").exists())
+            self.assertEqual(outside_file.read_text(encoding="utf-8"), "private data")
+
+    def test_external_skills_manifest_is_replaced_atomically(self):
+        from awd_builder.sync.engine import _save_external_skills_manifest
+
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = Path(temp) / "external-skills-manifest.json"
+            manifest.write_text("previous manifest\n", encoding="utf-8")
+
+            with (
+                patch("awd_builder.sync.engine.os.replace", side_effect=OSError("replace failed")),
+                self.assertRaises(WorkflowError),
+            ):
+                _save_external_skills_manifest(manifest, {"skill-creator": [".claude/skills/skill-creator"]})
+
+            self.assertEqual(manifest.read_text(encoding="utf-8"), "previous manifest\n")
+            self.assertEqual(list(manifest.parent.iterdir()), [manifest])
+
+            _save_external_skills_manifest(manifest, {"skill-creator": [".claude/skills/skill-creator"]})
+            self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["version"], 1)
+
+    def test_strict_external_skill_install_tracks_paths_after_partial_copy(self):
+        import shutil
+
+        from awd_builder.sync.engine import ensure_external_skills
+
+        original_copytree = shutil.copytree
+
+        def fake_npx_install(args, cwd):
+            staged = Path(cwd) / ".agents/skills/skill-creator"
+            staged.mkdir(parents=True)
+            (staged / "SKILL.md").write_text("external", encoding="utf-8")
+
+        copy_count = 0
+
+        def fail_second_copy(source, destination, *args, **kwargs):
+            nonlocal copy_count
+            copy_count += 1
+            if copy_count == 2:
+                Path(destination).mkdir(parents=True)
+                (Path(destination) / "partial.txt").write_text("partial", encoding="utf-8")
+                raise OSError("copy failed")
+            return original_copytree(source, destination, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            plan = {
+                "generator": "claude-code",
+                "external_skills": [{"repo": "anthropics/skills", "skill": "skill-creator"}],
+            }
+            with (
+                patch("awd_builder.sync.engine.find_executable", return_value="npx"),
+                patch("awd_builder.sync.engine.run_checked", side_effect=fake_npx_install),
+                patch("awd_builder.sync.engine.shutil.copytree", side_effect=fail_second_copy),
+                self.assertRaises(WorkflowError),
+                redirect_stdout(StringIO()),
+            ):
+                ensure_external_skills(target, plan, harnesses=["claude-code", "codex"], strict=True)
+
+            manifest = json.loads(
+                (target / ".awd-builder/external-skills-manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                manifest["skills"]["skill-creator"],
+                [".agents/skills/skill-creator", ".claude/skills/skill-creator"],
+            )
+            self.assertTrue((target / ".claude/skills/skill-creator/SKILL.md").is_file())
+            self.assertTrue((target / ".agents/skills/skill-creator/partial.txt").is_file())
+
     def test_component_routes_yields_stem_and_frontmatter_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)
