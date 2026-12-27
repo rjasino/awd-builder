@@ -5,6 +5,8 @@ import shutil
 from ..core.constants import (
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
+    EXTERNAL_SKILLS_MANIFEST_GITIGNORE,
+    HARNESS_OUTPUT_GITIGNORE_RULES,
     MEMORY_COMMAND_FILE,
     MEMORY_FILE,
     MEMORY_GITIGNORE,
@@ -12,19 +14,23 @@ from ..core.constants import (
     MEMORY_SKILL_NAME,
     RUNS_GITIGNORE,
     STATE_GITIGNORE,
+    SYNC_MANIFEST_GITIGNORE,
 )
 from ..core.fs import ensure_gitignore_rules
 from .prompts import print_step
 
 
 def ensure_gitignore(target):
-    """Ignore private workflow memory and local active harness state."""
+    """Ignore private memory, local state/manifests, and generated harness outputs."""
     return ensure_gitignore_rules(
         target,
         (
             ("# Private awd-builder workflow memory", MEMORY_GITIGNORE),
             ("# Local awd-builder active harness state", STATE_GITIGNORE),
             ("# Local awd-builder workflow run traces", RUNS_GITIGNORE),
+            ("# Local awd-builder sync output manifest", SYNC_MANIFEST_GITIGNORE),
+            ("# Local awd-builder external skills manifest", EXTERNAL_SKILLS_MANIFEST_GITIGNORE),
+            *(("# Generated awd-builder harness output", rule) for rule in HARNESS_OUTPUT_GITIGNORE_RULES),
         ),
     )
 

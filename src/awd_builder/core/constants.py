@@ -35,6 +35,18 @@ CANONICAL_SCRIPTS = CANONICAL_ROOT / "scripts"
 CANONICAL_GATES = CANONICAL_ROOT / "gates"
 CANONICAL_MANIFEST = Path(".awd-builder/canonical-manifest.json")
 EXTERNAL_SKILLS_MANIFEST = Path(".awd-builder/external-skills-manifest.json")
+SYNC_MANIFEST_GITIGNORE = "/.awd-builder/sync-manifest.json"
+EXTERNAL_SKILLS_MANIFEST_GITIGNORE = f"/{EXTERNAL_SKILLS_MANIFEST.as_posix()}"
+HARNESS_OUTPUT_GITIGNORE_RULES = (
+    "/.agents/",
+    "/.claude/",
+    "/.codex/",
+    "/.opencode/",
+    "/.cursor/",
+    "/.pi/",
+    "/.github/agents/",
+    "/.github/prompts/",
+)
 LEGACY_CANONICAL_AGENTS = Path(".agents/agents")
 LEGACY_CANONICAL_COMMANDS = Path(".agents/commands")
 LEGACY_CANONICAL_SKILLS = Path(".agents/skills")

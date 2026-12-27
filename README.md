@@ -451,15 +451,17 @@ gates:
 ├── .awd-builder/
 │   ├── canonical/{agents,skills,commands,scripts,gates}/  # Canonical source of truth (edit & commit)
 │   ├── overrides/<harness>/agents/    # Per-harness agent metadata overrides (commit)
-│   ├── canonical-manifest.json        # Tracks canonical file provenance (generated vs. customized)
-│   ├── external-skills-manifest.json  # Tracks tool-installed external skill directories
-│   ├── sync-manifest.json             # Tracks generated files for conflict detection
+│   ├── canonical-manifest.json        # Tracks canonical file provenance (commit)
+│   ├── external-skills-manifest.json  # Tracks tool-installed external skill directories (gitignored)
+│   ├── sync-manifest.json             # Tracks generated files for conflict detection (gitignored)
 │   ├── state.json                     # Active .agents/ harness (gitignored)
 │   ├── runs/trace.jsonl               # Workflow run traces (gitignored)
 │   └── memory/memories.json           # Private project memory (gitignored)
 ├── evals/                             # routing.yaml, outcomes.yaml, results.json, results.md
-└── .claude/ .opencode/ .codex/ .cursor/ .github/ .pi/ .agents/  # Synced harness outputs
+└── .claude/ .opencode/ .codex/ .cursor/ .github/{agents,prompts}/ .pi/ .agents/  # Synced harness outputs (gitignored)
 ```
+
+> **Note:** Only `.github/agents/` and `.github/prompts/` are ignored—the rest of `.github/` (such as CI workflows) stays tracked. Teammates should run `awd-builder sync` after cloning or pulling to recreate local harness outputs.
 
 ### Per-harness output mapping
 

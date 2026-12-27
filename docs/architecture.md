@@ -147,7 +147,7 @@ Route exclusion patterns are validated by `EVAL_ROUTE_PATTERN` and matched with 
 - `load_state` / `save_state`: read/write `.awd-builder/state.json` (currently only `{"active_harness": ...}`).
 - `resolve_active_harness(target, harnesses, plan)`: state file -> plan `default_harness` -> `harnesses[0]`.
 - `resolve_active_agents_harness(...)`: the active harness if it is in `AGENTS_DIR_HARNESSES`, else the first harness in the list that is, else `None`.
-- `ensure_gitignore_rules(target, [(comment, rule)])`: append-only, idempotent `.gitignore` edit (used for `/.awd-builder/state.json` and `/.awd-builder/memory/`).
+- `ensure_gitignore_rules(target, [(comment, rule)])`: append-only, idempotent `.gitignore` edit. `scaffold.memory.ensure_gitignore()` ignores private memory (`/.awd-builder/memory/`), active harness state (`/.awd-builder/state.json`), run traces (`/.awd-builder/runs/`), local sync/external-skills manifests (`/.awd-builder/sync-manifest.json`, `/.awd-builder/external-skills-manifest.json`), and generated harness outputs (`/.agents/`, `/.claude/`, `/.codex/`, `/.opencode/`, `/.cursor/`, `/.pi/`, `/.github/agents/`, `/.github/prompts/`). Only those `.github/` subfolders are ignored so CI workflows stay tracked.
 
 ### 4.4 Agent CLI runner
 
@@ -360,14 +360,14 @@ Antigravity, OpenCode, Codex, GitHub Copilot and Pi all read the shared `.agents
 ├── .awd-builder/
 │   ├── canonical/{agents,commands,skills,scripts,gates}/  # source of truth (commit)
 │   ├── overrides/<harness>/agents/<name>.yaml           # per-harness metadata (commit)
-│   ├── canonical-manifest.json                          # canonical provenance (generated vs. customized)
-│   ├── external-skills-manifest.json                    # tool-owned external skill directories
-│   ├── sync-manifest.json                               # generated-output ownership (commit or ignore, team choice)
+│   ├── canonical-manifest.json                          # canonical provenance (commit)
+│   ├── external-skills-manifest.json                    # tool-owned external skill directories; gitignored
+│   ├── sync-manifest.json                               # generated-output ownership; gitignored
 │   ├── state.json                                       # active harness; gitignored
 │   ├── runs/trace.jsonl                                 # run traces; gitignored
 │   └── memory/memories.json                             # private memory; gitignored
 ├── evals/{routing.yaml, outcomes.yaml, results.json, results.md}  # evals
-├── .claude/ .opencode/ .codex/ .cursor/ .github/ .pi/ .agents/    # generated harness outputs
+├── .claude/ .opencode/ .codex/ .cursor/ .github/{agents,prompts}/ .pi/ .agents/  # generated harness outputs; gitignored
 └── <plan folders>/                                                # e.g. docs, scripts
 ```
 
