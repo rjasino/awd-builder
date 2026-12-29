@@ -17,6 +17,7 @@ from ..core.constants import (
     PROFILE_FILE,
     resolve_script_runtime,
 )
+from ..core.errors import WorkflowError
 
 PROMPT_ONLY_GATE_HARNESSES = {"codex", "pi", "github-copilot", "cursor"}
 ONBOARDING_EXEMPT_ROUTES = frozenset({"command/onboard", "command/memory"})
@@ -56,9 +57,14 @@ def load_onboarding_gate(target: Path) -> dict[str, Any] | None:
         return None
     try:
         data = yaml.safe_load(schema_path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
-        return None
-    if not isinstance(data, dict) or not data.get("required", True):
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        raise WorkflowError(f"could not read onboarding schema {schema_path}: {error}") from error
+    if not isinstance(data, dict):
+        raise WorkflowError(f"onboarding schema {schema_path} must be a YAML mapping")
+    required = data.get("required", True)
+    if not isinstance(required, bool):
+        raise WorkflowError(f"'required' in onboarding schema {schema_path} must be a boolean")
+    if required is False:
         return None
     schema_version = data.get("schema_version", 1)
     if isinstance(schema_version, bool) or not isinstance(schema_version, int) or schema_version < 1:
@@ -104,9 +110,9 @@ def append_gate_instructions(
 ) -> str:
     """Append a Mandatory Gates section to an agent, command, or skill body when gates match."""
     gates = list(gates)
-    if not gates or any(line.strip() == "## Mandatory Gates" for line in body.splitlines()):
+    if not gates:
         return body
-    lines = ["", "## Mandatory Gates", ""]
+    gate_lines = []
     for gate in gates:
         when = gate.get("when", "before").upper()
         on_fail = gate.get("on_fail", "block").upper()
@@ -127,8 +133,44 @@ def append_gate_instructions(
         else:
             msg = gate.get("message") or gate.get("description") or "Confirm with the user before proceeding."
             detail = f"Require explicit human approval: {msg} (on decline: {on_fail})."
-        lines.append(f"- **{name}** ({when}): {detail}")
-    return body.rstrip() + "\n" + "\n".join(lines) + "\n"
+        gate_lines.append(f"- **{name}** ({when}): {detail}")
+
+    lines = body.splitlines()
+    heading_index = next(
+        (index for index, line in enumerate(lines) if line.strip() == "## Mandatory Gates"),
+        None,
+    )
+    if heading_index is None:
+        return body.rstrip() + "\n\n## Mandatory Gates\n\n" + "\n".join(gate_lines) + "\n"
+
+    section_end = next(
+        (
+            index
+            for index in range(heading_index + 1, len(lines))
+            if lines[index].lstrip().startswith("## ") and not lines[index].lstrip().startswith("### ")
+        ),
+        len(lines),
+    )
+    existing_lines = {
+        line.strip()
+        for line in lines[heading_index + 1 : section_end]
+        if line.strip().startswith("- ")
+    }
+    missing_lines = []
+    for gate_line in gate_lines:
+        if gate_line not in existing_lines:
+            missing_lines.append(gate_line)
+            existing_lines.add(gate_line)
+    if not missing_lines:
+        return body
+
+    insertion = section_end
+    if insertion > heading_index + 1 and lines[insertion - 1].strip():
+        missing_lines.insert(0, "")
+    if insertion < len(lines) and lines[insertion].strip():
+        missing_lines.append("")
+    lines[insertion:insertion] = missing_lines
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def gate_enforcement_warnings(

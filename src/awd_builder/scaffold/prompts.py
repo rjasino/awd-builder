@@ -178,7 +178,7 @@ def build_sop_blueprint_prompt(answers):
         "- You MUST NOT invent policy, thresholds, approval authority, or evidence requirements.\n"
         "- Put any missing, conflicting, or ambiguous policy questions into `sop.open_questions`.\n"
         "- Set `sop.blueprint_approved: false` so the domain expert reviews the blueprint first.\n"
-        "- Extract only the domain process under `sop:` (`summary`, `trigger`, `actors`, `steps`, `open_questions`).\n"
+        "- Extract only the domain process under `sop:` (`summary`, `trigger`, `actors`, `steps`, `open_questions`, `onboarding`).\n"
         "- Set `agent_required: false` on purely deterministic or human-only steps, and include a short `rationale` on each step.\n"
         "- Do NOT include `agents`, `skills`, `commands`, `scripts`, `gates`, or `sop.steps[].mapping` in `blueprint.yaml`; "
         "component architecture is synthesized later by `awd-builder scaffold init`.\n\n"

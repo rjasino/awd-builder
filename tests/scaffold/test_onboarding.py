@@ -6,6 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -98,7 +99,9 @@ class OnboardingPromptTests(unittest.TestCase):
             "approvals": "Manager over $500",
         }
         self.assertIn("onboarding:", build_interview_prompt(answers))
-        self.assertIn("onboarding:", build_sop_blueprint_prompt(answers))
+        blueprint_prompt = build_sop_blueprint_prompt(answers)
+        self.assertIn("onboarding:", blueprint_prompt)
+        self.assertIn("`open_questions`, `onboarding`", blueprint_prompt)
         self.assertIn("sop.onboarding.schema_version", build_blueprint_update_prompt("name: test\n", {}))
 
 
@@ -208,6 +211,33 @@ class OnboardingGateTests(unittest.TestCase):
             outputs, _ = build_outputs(target, ["claude-code"])
             analyst = outputs[Path(".claude/agents/analyst.md")].decode("utf-8")
             self.assertNotIn("require-onboarding", analyst)
+
+    def test_invalid_onboarding_schema_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            schema_path = target / ONBOARDING_SCHEMA_FILE
+            schema_path.parent.mkdir(parents=True)
+
+            for content in ("[invalid, mapping]", "required: null"):
+                with self.subTest(content=content):
+                    schema_path.write_text(content, encoding="utf-8")
+                    with self.assertRaises(WorkflowError):
+                        load_onboarding_gate(target)
+
+            schema_path.write_text("required: true\n", encoding="utf-8")
+            with patch.object(Path, "read_text", side_effect=OSError("permission denied")):
+                with self.assertRaisesRegex(WorkflowError, "could not read onboarding schema"):
+                    load_onboarding_gate(target)
+
+    def test_invalid_yaml_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            schema_path = target / ONBOARDING_SCHEMA_FILE
+            schema_path.parent.mkdir(parents=True)
+            schema_path.write_text("required: [", encoding="utf-8")
+
+            with self.assertRaisesRegex(WorkflowError, "could not read onboarding schema"):
+                load_onboarding_gate(target)
 
     def test_build_outputs_injects_onboarding_gate_and_exempts_onboard_and_memory(self):
         with tempfile.TemporaryDirectory() as temp:

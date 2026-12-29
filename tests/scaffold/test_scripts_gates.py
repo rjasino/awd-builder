@@ -289,6 +289,29 @@ class ScriptsAndGatesTests(unittest.TestCase):
         self.assertEqual(once, twice)
         self.assertEqual(twice.count("## Mandatory Gates"), 1)
 
+    def test_append_gate_instructions_merges_existing_section(self):
+        gates = [
+            {
+                "name": "require-onboarding",
+                "kind": "onboarding",
+                "when": "before",
+                "on_fail": "block",
+            }
+        ]
+        body = (
+            "Body.\n\n## Mandatory Gates\n\n"
+            "- **require-manual-approval** (BEFORE): Confirm with a reviewer.\n\n"
+            "## Follow-up\nKeep this section.\n"
+        )
+
+        rendered = append_gate_instructions(body, gates, {})
+
+        self.assertIn("- **require-manual-approval** (BEFORE): Confirm with a reviewer.", rendered)
+        self.assertIn("- **require-onboarding** (BEFORE): Verify", rendered)
+        self.assertIn("## Follow-up\nKeep this section.", rendered)
+        self.assertEqual(rendered.count("## Mandatory Gates"), 1)
+        self.assertEqual(append_gate_instructions(rendered, gates, {}), rendered)
+
     def test_build_prompt_includes_matching_gates_and_scripts(self):
         item = {
             "name": "order-check",
