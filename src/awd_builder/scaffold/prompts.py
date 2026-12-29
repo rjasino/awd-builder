@@ -18,7 +18,7 @@ CANONICAL_AGENT_FORMAT_HINT = (
     "followed by the system prompt as the Markdown body. The sync step creates each selected harness's native format."
 )
 MEMORY_AGENT_POLICY = f"""\
-This workflow has private, consent-based memory. Before relevant work, consult the `{MEMORY_SKILL_NAME}` skill and recall only memories relevant to the current request. When a meaningful, potentially reusable preference, decision, convention, or fact is discovered or discussed, ask the user whether it should be saved. Never save anything without explicit approval. Follow the memory skill for every memory operation; do not silently edit the memory store or store credentials/secrets.
+This workflow has private, consent-based memory. Before relevant work, load `.awd-builder/memory/profile.json` (if present) for baseline user/context information, then consult the `{MEMORY_SKILL_NAME}` skill and recall only memories relevant to the current request. When a meaningful, potentially reusable preference, decision, convention, or fact is discovered or discussed, ask the user whether it should be saved. Never save anything without explicit approval. Follow the memory skill for every memory operation; do not silently edit the memory store or store credentials/secrets.
 """
 
 
@@ -178,7 +178,7 @@ def build_sop_blueprint_prompt(answers):
         "- You MUST NOT invent policy, thresholds, approval authority, or evidence requirements.\n"
         "- Put any missing, conflicting, or ambiguous policy questions into `sop.open_questions`.\n"
         "- Set `sop.blueprint_approved: false` so the domain expert reviews the blueprint first.\n"
-        "- Extract only the domain process under `sop:` (`summary`, `trigger`, `actors`, `steps`, `open_questions`).\n"
+        "- Extract only the domain process under `sop:` (`summary`, `trigger`, `actors`, `steps`, `open_questions`, `onboarding`).\n"
         "- Set `agent_required: false` on purely deterministic or human-only steps, and include a short `rationale` on each step.\n"
         "- Do NOT include `agents`, `skills`, `commands`, `scripts`, `gates`, or `sop.steps[].mapping` in `blueprint.yaml`; "
         "component architecture is synthesized later by `awd-builder scaffold init`.\n\n"
@@ -194,6 +194,18 @@ def build_sop_blueprint_prompt(answers):
         "  actors: [<domain role>]\n"
         "  blueprint_approved: false\n"
         "  open_questions: [<targeted clarification question if policy is missing>]\n"
+        "  onboarding:\n"
+        "    required: true\n"
+        "    schema_version: 1\n"
+        "    audience: [<who uses this workflow>]\n"
+        "    prerequisites: [<tools, access, or files needed before starting>]\n"
+        "    checklist: [<domain rule or step user must acknowledge>]\n"
+        "    profile_fields:\n"
+        "      - key: <snake_or_kebab_key>\n"
+        "        label: <human label>\n"
+        "        type: string\n"
+        "        required: true\n"
+        "        description: <why the workflow needs this context>\n"
         "  steps:\n"
         "    - id: <kebab-case-step-id>\n"
         "      title: <readable step title>\n"
@@ -219,8 +231,8 @@ def build_blueprint_update_prompt(current_yaml, ingested):
         "Update the existing `blueprint.yaml` SOP blueprint to reflect the current Layer 1 SOP sources.\n"
         "Output ONLY valid YAML (no prose before or after, no markdown fences).\n\n"
         "Reconciliation rules:\n"
-        "- Update ONLY the `sop:` section (`summary`, `trigger`, `actors`, `steps`, `open_questions`, `clarifications`).\n"
-        "- Preserve existing `sop.steps[].id` values where still valid.\n"
+        "- Update ONLY the `sop:` section (`summary`, `trigger`, `actors`, `steps`, `open_questions`, `clarifications`, `onboarding`).\n"
+        "- Preserve existing `sop.steps[].id` and `sop.onboarding.profile_fields[].key` values where still valid; bump `sop.onboarding.schema_version` if you add or change required onboarding fields or checklist items.\n"
         "- Do NOT add `agents`, `skills`, `commands`, `scripts`, `gates`, or `sop.steps[].mapping` to `blueprint.yaml`.\n"
         "- Do NOT invent policy, thresholds, or approval authority; put new gaps into `sop.open_questions`.\n"
         "- Set `sop.blueprint_approved: false` so the author can review the proposed diff.\n\n"
@@ -257,7 +269,7 @@ def build_workflow_plan_from_blueprint_prompt(
         "referenced in a component's `instructions`.\n"
         "- Every entry in `agents`, `skills`, `commands`, and `scripts` MUST have a unique kebab-case "
         "`name` and a non-empty `description`.\n"
-        "- Respect all `sop.clarifications` and `sop.steps[].rules` / `approvals` / `exceptions`.\n\n"
+        "- Respect all `sop.clarifications`, `sop.onboarding`, and `sop.steps[].rules` / `approvals` / `exceptions`.\n\n"
         "Approved SOP Blueprint:\n"
         f"{sop_yaml}\n"
         "Required top-level YAML structure:\n"

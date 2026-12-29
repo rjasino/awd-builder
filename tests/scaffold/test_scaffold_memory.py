@@ -79,6 +79,20 @@ class MemoryScaffoldTests(unittest.TestCase):
             self.assertIn("# keep me\n*.log", result)
             self.assertIn(f"{MEMORY_GITIGNORE}\n", result)
             self.assertIn("/.awd-builder/state.json\n", result)
+            self.assertIn("/.awd-builder/runs/\n", result)
+            self.assertIn("/.awd-builder/sync-manifest.json\n", result)
+            self.assertIn("/.awd-builder/external-skills-manifest.json\n", result)
+            for rule in (
+                "/.agents/",
+                "/.claude/",
+                "/.codex/",
+                "/.opencode/",
+                "/.cursor/",
+                "/.pi/",
+                "/.github/agents/",
+                "/.github/prompts/",
+            ):
+                self.assertIn(f"{rule}\n", result)
             self.assertFalse(ensure_gitignore(target))
 
     def test_dry_run_does_not_create_memory_files_or_gitignore(self):

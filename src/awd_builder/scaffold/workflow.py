@@ -12,6 +12,7 @@ from ..core.constants import (
     ENHANCE_SKILL_NAME,
     MEMORY_DIR,
     MEMORY_SKILL_NAME,
+    ONBOARDING_SKILL_NAME,
     RESOURCES_DIR,
     TOOLS,
     TRACE_SKILL_DIR,
@@ -33,6 +34,7 @@ from ..plan.exclusions import (
     workflow_sop,
     workflow_sync_exclusions,
 )
+from ..plan.loader import load_blueprint, resolve_blueprint_file
 from ..plan.model import resolve_generator_model
 from ..sync.engine import ensure_external_skills, sync_workflow
 from ..sync.gates import matching_gates
@@ -44,6 +46,7 @@ from .manifest import (
     save_canonical_manifest,
 )
 from .memory import copy_missing_files, install_memory_files
+from .onboarding import install_onboarding_files
 from .prompts import build_prompt, build_script_prompt, print_step
 from .scripts import scaffold_scripts_and_gates, unreferenced_script_warnings
 
@@ -122,6 +125,20 @@ def _run_guarded_agent(generator, prompt, target, expected_rel, model):
     return code, stdout, stderr
 
 
+def _resolve_sop_for_onboarding(plan, target):
+    """Return the SOP mapping from inline plan['sop'] or the referenced blueprint.yaml."""
+    sop = workflow_sop(plan)
+    if sop is not None:
+        return sop
+    blueprint_ref = plan.get("blueprint")
+    if isinstance(blueprint_ref, str) and blueprint_ref.strip():
+        bp_path = resolve_blueprint_file(target, blueprint_ref)
+        if bp_path.is_file():
+            blueprint = load_blueprint(bp_path)
+            return workflow_sop(blueprint)
+    return None
+
+
 def scaffold(plan, target, dry_run):
     """Scaffold canonical workflow directories, skills, components, and sync harnesses."""
     sop = workflow_sop(plan)
@@ -140,6 +157,8 @@ def scaffold(plan, target, dry_run):
         ("command", "memory"): "the built-in workflow memory command",
         ("skill", ENHANCE_SKILL_NAME): "the built-in workflow enhance skill",
         ("command", "enhance"): "the built-in workflow enhance command",
+        ("skill", ONBOARDING_SKILL_NAME): "the built-in workflow onboarding skill",
+        ("command", "onboard"): "the built-in workflow onboarding command",
     }
     for kind, item in components(plan):
         if (kind, item["name"]) in reserved:
@@ -187,6 +206,7 @@ def scaffold(plan, target, dry_run):
             reporter.info(f"  kept existing {skill_dst.relative_to(target)}")
 
     install_memory_files(target, tool, dry_run)
+    install_onboarding_files(target, _resolve_sop_for_onboarding(plan, target), dry_run)
     install_enhance_files(target, dry_run)
     if not dry_run:
         copy_missing_files(TRACE_SKILL_DIR, target / CANONICAL_SKILLS / TRACE_SKILL_NAME)

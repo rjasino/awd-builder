@@ -17,6 +17,7 @@ from .gates import (
     gate_enforcement_warnings,
     load_canonical_gates,
     load_canonical_scripts,
+    load_onboarding_gate,
     matching_gates,
 )
 from .markdown import (
@@ -206,6 +207,9 @@ def build_outputs(target, harnesses, *, active_agents_harness=None, exclusions=(
     warnings = []
     skills_dir = target / CANONICAL_SKILLS
     gates = load_canonical_gates(target)
+    onboarding_gate = load_onboarding_gate(target)
+    if onboarding_gate is not None:
+        gates = [onboarding_gate, *gates]
     scripts = load_canonical_scripts(target)
     fallback_skills = {}
     if active_agents_harness is None:

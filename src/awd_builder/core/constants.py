@@ -20,8 +20,11 @@ STATE_FILE = ".awd-builder/state.json"
 STATE_GITIGNORE = f"/{STATE_FILE}"
 MEMORY_DIR = ".awd-builder/memory"
 MEMORY_FILE = f"{MEMORY_DIR}/memories.json"
+PROFILE_FILE = f"{MEMORY_DIR}/profile.json"
 MEMORY_GITIGNORE = f"/{MEMORY_DIR}/"
 MEMORY_SKILL_NAME = "workflow-memory"
+ONBOARDING_SKILL_NAME = "workflow-onboarding"
+ONBOARDING_FIELD_TYPES = ("string", "boolean", "list", "choice")
 RUNS_DIR = ".awd-builder/runs"
 TRACE_FILE = f"{RUNS_DIR}/trace.jsonl"
 RUNS_GITIGNORE = f"/{RUNS_DIR}/"
@@ -33,8 +36,21 @@ CANONICAL_COMMANDS = CANONICAL_ROOT / "commands"
 CANONICAL_SKILLS = CANONICAL_ROOT / "skills"
 CANONICAL_SCRIPTS = CANONICAL_ROOT / "scripts"
 CANONICAL_GATES = CANONICAL_ROOT / "gates"
+ONBOARDING_SCHEMA_FILE = CANONICAL_ROOT / "onboarding.yaml"
 CANONICAL_MANIFEST = Path(".awd-builder/canonical-manifest.json")
 EXTERNAL_SKILLS_MANIFEST = Path(".awd-builder/external-skills-manifest.json")
+SYNC_MANIFEST_GITIGNORE = "/.awd-builder/sync-manifest.json"
+EXTERNAL_SKILLS_MANIFEST_GITIGNORE = f"/{EXTERNAL_SKILLS_MANIFEST.as_posix()}"
+HARNESS_OUTPUT_GITIGNORE_RULES = (
+    "/.agents/",
+    "/.claude/",
+    "/.codex/",
+    "/.opencode/",
+    "/.cursor/",
+    "/.pi/",
+    "/.github/agents/",
+    "/.github/prompts/",
+)
 LEGACY_CANONICAL_AGENTS = Path(".agents/agents")
 LEGACY_CANONICAL_COMMANDS = Path(".agents/commands")
 LEGACY_CANONICAL_SKILLS = Path(".agents/skills")
@@ -75,6 +91,8 @@ EVAL_CREATOR_SKILL_NAME = "eval-creator"
 EVAL_CREATOR_DIR = RESOURCES_DIR / "skills" / EVAL_CREATOR_SKILL_NAME
 MEMORY_SKILL_DIR = RESOURCES_DIR / "skills" / MEMORY_SKILL_NAME
 MEMORY_COMMAND_FILE = RESOURCES_DIR / "commands" / "memory.md"
+ONBOARDING_SKILL_DIR = RESOURCES_DIR / "skills" / ONBOARDING_SKILL_NAME
+ONBOARDING_COMMAND_FILE = RESOURCES_DIR / "commands" / "onboard.md"
 TRACE_SKILL_DIR = RESOURCES_DIR / "skills" / TRACE_SKILL_NAME
 ENHANCE_SKILL_NAME = "workflow-enhance"
 ENHANCE_SKILL_DIR = RESOURCES_DIR / "skills" / ENHANCE_SKILL_NAME

@@ -16,6 +16,7 @@ from ..core.constants import (
     GENERATOR_NAMES,
     ITEM_KINDS,
     NAME_PATTERN,
+    ONBOARDING_FIELD_TYPES,
     OPENCODE_MODEL_PATTERN,
     SCRIPT_RUNTIMES,
     SOP_SOURCE_KINDS,
@@ -216,6 +217,59 @@ def check_opencode_model(value, where):
 _SOP_MAPPING_KEYS = ("commands", "agents", "skills", "scripts", "gates", "evals")
 _SOP_LIST_FIELDS = ("inputs", "decisions", "outputs", "rules", "exceptions", "approvals", "examples")
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+_PROFILE_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_-]*$")
+
+
+def check_sop_onboarding(onboarding: Any) -> None:
+    """Validate optional 'sop.onboarding' metadata for structured user onboarding."""
+    if onboarding is None:
+        return
+    if not isinstance(onboarding, dict):
+        raise WorkflowError("'sop.onboarding' must be a mapping")
+    required = onboarding.get("required", True)
+    if not isinstance(required, bool):
+        raise WorkflowError("'sop.onboarding.required' must be a boolean")
+    schema_version = onboarding.get("schema_version", 1)
+    if isinstance(schema_version, bool) or not isinstance(schema_version, int) or schema_version < 1:
+        raise WorkflowError("'sop.onboarding.schema_version' must be a positive integer")
+    for list_key in ("audience", "prerequisites", "checklist"):
+        if onboarding.get(list_key) is not None:
+            _check_string_list(onboarding[list_key], f"sop.onboarding.{list_key}")
+    fields = onboarding.get("profile_fields")
+    if fields is None:
+        return
+    if not isinstance(fields, list):
+        raise WorkflowError("'sop.onboarding.profile_fields' must be a list")
+    seen_keys: set[str] = set()
+    for idx, field in enumerate(fields):
+        prefix = f"sop.onboarding.profile_fields[{idx}]"
+        if not isinstance(field, dict):
+            raise WorkflowError(f"{prefix} must be a mapping")
+        key = field.get("key")
+        if not isinstance(key, str) or not _PROFILE_KEY_PATTERN.fullmatch(key):
+            raise WorkflowError(
+                f"{prefix}.key '{key}' must start with a letter and use lowercase letters, digits, '-' or '_'"
+            )
+        if key in seen_keys:
+            raise WorkflowError(f"duplicate onboarding profile_field key '{key}'")
+        seen_keys.add(key)
+        label = field.get("label")
+        if not isinstance(label, str) or not label.strip():
+            raise WorkflowError(f"{prefix}.label must be a non-empty string")
+        field_type = field.get("type", "string")
+        if field_type not in ONBOARDING_FIELD_TYPES:
+            raise WorkflowError(f"{prefix}.type must be one of: {', '.join(ONBOARDING_FIELD_TYPES)}")
+        field_required = field.get("required", True)
+        if not isinstance(field_required, bool):
+            raise WorkflowError(f"{prefix}.required must be a boolean")
+        desc = field.get("description")
+        if desc is not None and (not isinstance(desc, str) or not desc.strip()):
+            raise WorkflowError(f"{prefix}.description must be a non-empty string")
+        if field_type == "choice":
+            choices = field.get("choices")
+            if not isinstance(choices, list) or not choices:
+                raise WorkflowError(f"{prefix}.choices must be a non-empty list when type is 'choice'")
+            _check_string_list(choices, f"{prefix}.choices")
 
 
 def check_sop_sources(sources: Any) -> None:
@@ -283,6 +337,7 @@ def check_sop(sop: dict[str, Any] | None, *, allow_mapping: bool = True) -> set[
         check_safe_relative_file(sop["source_file"], "sop.source_file")
     check_sop_sources(sop.get("sources"))
     check_sop_clarifications(sop.get("clarifications"))
+    check_sop_onboarding(sop.get("onboarding"))
     open_questions = sop.get("open_questions") or []
     if open_questions:
         _check_string_list(open_questions, "sop.open_questions")

@@ -141,10 +141,11 @@ uvx --from dist/awd_builder-0.6.0rc1-py3-none-any.whl awd-builder --help
    gh run watch
    ```
    *(Or via GitHub UI: **Actions → Publish to PyPI → Run workflow**, select branch/tag `v0.6.0rc1` and repository `testpypi`.)*
-5. **Verify the TestPyPI install locally** (include `--extra-index-url` so `PyYAML` resolves from real PyPI):
+5. **Verify the TestPyPI install locally** (`--index-strategy unsafe-best-match` lets `uv` check both indexes instead of stopping at the first one that contains `awd-builder`, while PyPI still resolves dependencies like `PyYAML`; drop `--prerelease=allow` for stable releases):
    ```powershell
-   uvx --prerelease=allow --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple awd-builder@0.6.0rc1 --help
+   uvx --prerelease=allow --index-strategy unsafe-best-match --default-index https://pypi.org/simple/ --index https://test.pypi.org/simple/ awd-builder==0.6.0rc1 --help
    ```
+   *(For a stable release like `0.6.1`, use `uvx --index-strategy unsafe-best-match --default-index https://pypi.org/simple/ --index https://test.pypi.org/simple/ awd-builder==0.6.1 --version`.)*
 6. **Deploy to Production PyPI** (manual trigger against the same tag):
    ```powershell
    gh workflow run publish.yml --ref v0.6.0rc1 -f repository=pypi
