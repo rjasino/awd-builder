@@ -280,20 +280,28 @@ During `sync`:
 
 ---
 
-### 4. Built-in project memory
+### 4. Built-in onboarding, structured profile, and project memory
 
-Scaffolded workflows include private, project-local memory stored at `.awd-builder/memory/memories.json` (automatically added to `.gitignore`). Generated agents are instructed to recall relevant memories and ask before saving new ones.
+Scaffolded workflows use a **3-layer context model**:
 
-Manage memories directly in your coding agent with:
+1. **Shared domain context (committed):** `.awd-builder/canonical/` (including `onboarding.yaml` on SOP workflows, generated from `sop.onboarding` in `blueprint.yaml`).
+2. **Structured local profile (gitignored):** `.awd-builder/memory/profile.json`, populated by `/onboard` on SOP workflows. Holds baseline user/environment context and onboarding completion state.
+3. **Learned / episodic memory (gitignored):** `.awd-builder/memory/memories.json`, holding ongoing consent-based preferences, decisions, conventions, and facts (with optional `category` and `source` fields).
+
+On **SOP workflows**, `sop.onboarding.required: true` (the default) makes onboarding required before using agents or commands: `sync` injects a `require-onboarding` pre-execution check into rendered agents and commands (exempting `/onboard` and `/memory` so you can onboard or import your saved profile first). Set `sop.onboarding.required: false` for optional onboarding (all onboarding files stay installed, but no blocking gate is injected):
+
+- `/onboard` (`start`, `status`, `update`, `reset`) — completes or updates `.awd-builder/memory/profile.json`. When `sop.onboarding.schema_version` increases, `/onboard update` prompts only for newly added or missing required fields while preserving existing answers.
+
+Manage local profile and learned memories directly in your coding agent with:
 
 - `/memory remember`
 - `/memory recall`
 - `/memory forget`
 - `/memory compact`
-- `/memory export`
-- `/memory import`
+- `/memory export` — writes a portable **v2 JSON bundle** containing both `profile.json` and `memories.json`.
+- `/memory import` — validates and restores a v1 (`memories` only) or v2 (`profile` + `memories`) bundle.
 
-> The built-in skill name `workflow-memory` and command name `memory` are reserved.
+> The built-in skill names `workflow-memory`, `workflow-enhance`, and `workflow-onboarding` and command names `memory`, `enhance`, and `onboard` are reserved.
 
 ---
 

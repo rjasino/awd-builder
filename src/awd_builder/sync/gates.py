@@ -13,10 +13,14 @@ from ..core.constants import (
     CANONICAL_GATES,
     CANONICAL_SCRIPTS,
     HARNESS_CAPABILITIES,
+    ONBOARDING_SCHEMA_FILE,
+    PROFILE_FILE,
     resolve_script_runtime,
 )
 
 PROMPT_ONLY_GATE_HARNESSES = {"codex", "pi", "github-copilot", "cursor"}
+ONBOARDING_EXEMPT_ROUTES = frozenset({"command/onboard", "command/memory"})
+ONBOARDING_GATE_NAME = "require-onboarding"
 
 
 def load_canonical_scripts(target: Path) -> dict[str, dict[str, Any]]:
@@ -45,10 +49,36 @@ def load_canonical_gates(target: Path) -> list[dict[str, Any]]:
     return gates
 
 
+def load_onboarding_gate(target: Path) -> dict[str, Any] | None:
+    """Return a synthetic mandatory onboarding gate when onboarding.yaml requires it."""
+    schema_path = target / ONBOARDING_SCHEMA_FILE
+    if not schema_path.is_file():
+        return None
+    try:
+        data = yaml.safe_load(schema_path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    if not isinstance(data, dict) or not data.get("required", True):
+        return None
+    schema_version = data.get("schema_version", 1)
+    if isinstance(schema_version, bool) or not isinstance(schema_version, int) or schema_version < 1:
+        schema_version = 1
+    return {
+        "name": ONBOARDING_GATE_NAME,
+        "kind": "onboarding",
+        "when": "before",
+        "on_fail": "block",
+        "schema_version": schema_version,
+        "applies_to": ["agent/*", "command/*"],
+    }
+
+
 def matching_gates(gates: Iterable[dict[str, Any]], route: str) -> list[dict[str, Any]]:
     """Return gates whose applies_to patterns match the canonical route."""
     matched = []
     for gate in gates:
+        if gate.get("kind") == "onboarding" and route in ONBOARDING_EXEMPT_ROUTES:
+            continue
         patterns = gate.get("applies_to") or []
         if any(fnmatchcase(route, pattern) for pattern in patterns):
             matched.append(gate)
@@ -81,7 +111,16 @@ def append_gate_instructions(
         when = gate.get("when", "before").upper()
         on_fail = gate.get("on_fail", "block").upper()
         name = gate["name"]
-        if gate.get("kind") == "script":
+        if gate.get("kind") == "onboarding":
+            schema_version = gate.get("schema_version", 1)
+            detail = (
+                f"Verify `{PROFILE_FILE}` exists with `\"version\": 1`, `\"onboarding.completed\": true`, "
+                f"`\"onboarding.schema_version\": {schema_version}`, and all required fields from "
+                f"`{ONBOARDING_SCHEMA_FILE.as_posix()}` populated. If missing or incomplete, STOP and direct "
+                "the user to run `/onboard` (or `/onboard update` if only new fields are missing, or "
+                "`/memory import <bundle>` to restore from another machine). On failure: BLOCK."
+            )
+        elif gate.get("kind") == "script":
             script_name = gate["script"]
             cmd = _script_command(script_name, scripts)
             detail = f"Run `{cmd}` with JSON input on stdin. On failure or false result: {on_fail}."
@@ -104,6 +143,8 @@ def gate_enforcement_warnings(
     profile = HARNESS_CAPABILITIES.get(harness, {})
     warnings = []
     for gate in gates:
+        if gate.get("kind") == "onboarding":
+            continue
         cap_key = "script_gates" if gate.get("kind") == "script" else "approval_gates"
         level = profile.get(cap_key, "unsupported")
         if level == "instruction" or (level == "partial" and kind == "command"):

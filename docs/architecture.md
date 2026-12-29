@@ -108,8 +108,8 @@ Shared constants, errors, filesystem/process helpers, reporting, and state live 
 
 ### 4.1 Constants and registries
 
-- **File names**: `PLAN_FILE`, `BLUEPRINT_FILE`, `APP_PLAN_FILE`, `EVAL_FILE = evals/routing.yaml`, `OUTCOME_EVAL_FILE = evals/outcomes.yaml`, `STATE_FILE = .awd-builder/state.json`, `MEMORY_FILE = .awd-builder/memory/memories.json`, `TRACE_FILE = .awd-builder/runs/trace.jsonl`.
-- **Canonical paths & manifests** (relative `Path`s): `CANONICAL_ROOT = .awd-builder/canonical` with `agents/`, `commands/`, `skills/`, `scripts/`, `gates/`, plus `CANONICAL_MANIFEST = .awd-builder/canonical-manifest.json` and `EXTERNAL_SKILLS_MANIFEST = .awd-builder/external-skills-manifest.json`. The `LEGACY_CANONICAL_*` constants are the old `.agents/{agents,commands,skills}` locations (also the real output location for `.agents/` harnesses).
+- **File names**: `PLAN_FILE`, `BLUEPRINT_FILE`, `APP_PLAN_FILE`, `EVAL_FILE = evals/routing.yaml`, `OUTCOME_EVAL_FILE = evals/outcomes.yaml`, `STATE_FILE = .awd-builder/state.json`, `MEMORY_FILE = .awd-builder/memory/memories.json`, `PROFILE_FILE = .awd-builder/memory/profile.json`, `TRACE_FILE = .awd-builder/runs/trace.jsonl`.
+- **Canonical paths & manifests** (relative `Path`s): `CANONICAL_ROOT = .awd-builder/canonical` with `agents/`, `commands/`, `skills/`, `scripts/`, `gates/`, and `onboarding.yaml` (SOP workflows), plus `CANONICAL_MANIFEST = .awd-builder/canonical-manifest.json` and `EXTERNAL_SKILLS_MANIFEST = .awd-builder/external-skills-manifest.json`. The `LEGACY_CANONICAL_*` constants are the old `.agents/{agents,commands,skills}` locations (also the real output location for `.agents/` harnesses).
 - **Package asset paths**: `PACKAGE_DIR`, `RESOURCES_DIR`, `PLAN_TEMPLATE`, `PLAN_PRESETS` (`general`, `operations`, `research`, `software`), `APP_PLAN_TEMPLATE`, `EVAL_CREATOR_DIR`, `MEMORY_SKILL_DIR`, `MEMORY_COMMAND_FILE`, `TRACE_SKILL_DIR`, `ENHANCE_SKILL_DIR`, `ENHANCE_COMMAND_FILE`.
 - **`HARNESS_SPECS`** (`core/harnesses.py`): single source of truth from which `HARNESS_NAMES`, `WORKFLOW_HARNESS_NAMES`, `HARNESS_ALIASES`, `AGENTS_DIR_HARNESSES`, `HARNESS_CAPABILITIES`, `SPEC_KIT_INTEGRATIONS`, and `HARNESS_HINTS` are derived.
 - **`TOOLS`**: registry of the four *generators* (`claude-code`, `opencode`, `codex`, `antigravity`) with `label`, `cli` executable, `skills_agent` (the `-a` value for `npx skills add`), and the native `agents_dir` / `commands_dir` / `skills_dir`.
@@ -179,7 +179,7 @@ Route exclusion patterns are validated by `EVAL_ROUTE_PATTERN` and matched with 
 3. **Folders**: plan `folders` + canonical dirs + the generator's native dirs + `.awd-builder/memory`.
 4. **External skills**: calls `sync.engine.ensure_external_skills(target, plan, harnesses=harnesses, dry_run=dry_run, strict=True)` so missing declared external skills are staged once and copied into every resolved target directory across configured harnesses (and the generator's `skills_dir` if different). Failures are fatal during scaffolding (`strict=True`).
 5. **Custom builder skills** (`CUSTOM_BUILDER_SKILLS`): for each registered skill (currently `eval-creator`), copies missing files from `resources/skills/<name>/` into `.awd-builder/canonical/skills/<name>/`. Never overwrites existing files.
-6. **Built-in runtime skills & commands**: installs `workflow-memory` + `/memory` (`install_memory_files`, initializes `memories.json` and gitignore rules), `workflow-enhance` + `/enhance` (`install_enhance_files`), and `workflow-trace` (copied into canonical skills when not `--dry-run`).
+6. **Built-in runtime skills & commands**: installs `workflow-memory` + `/memory` (`install_memory_files`, initializes `memories.json` and gitignore rules), `workflow-onboarding` + `/onboard` + canonical `onboarding.yaml` + `profile.json` for **SOP workflows only** (`install_onboarding_files`), `workflow-enhance` + `/enhance` (`install_enhance_files`), and `workflow-trace` (copied into canonical skills when not `--dry-run`).
 7. **Scripts & gates**: `scaffold_scripts_and_gates` generates starter script and gate files under `.awd-builder/canonical/{scripts,gates}/` tracked in `canonical-manifest.json`, and prints warnings for unreferenced scripts.
 8. **Components**: for every agent/skill/command in the plan, `build_prompt(...)` produces a generator prompt and target canonical path. Existing files are kept (idempotent re-runs). Missing or eligible files run through `_run_guarded_agent`, which snapshots the project tree before and after invoking `run_agent` to fail if unexpected files change or symlinks are traversed. Failures are collected and raised together at the end.
 9. **Sync**: `sync_workflow(target, harnesses, active_agents_harness=..., exclusions=...)`.
@@ -312,7 +312,7 @@ Sources are parsed by `_markdown_parts` (YAML frontmatter between `---` lines + 
 
 **Mirroring**: skills that were generated as fallbacks for Pi agents are also copied into `.claude/skills` / `.cursor/skills` when those harnesses are selected.
 
-**Gates & capabilities**: `sync/gates.py` matches gate `applies_to` patterns against `agent/<name>` and `command/<name>` routes and appends a `## Mandatory Gates` section into rendered outputs (canonical `scripts/` and `gates/` directories are not copied into harness folders). `sync/capabilities.py` renders capability warnings/reports (`format_capability_report`).
+**Gates & capabilities**: `sync/gates.py` matches gate `applies_to` patterns against `agent/<name>` and `command/<name>` routes and appends a `## Mandatory Gates` section into rendered outputs (canonical `scripts/` and `gates/` directories are not copied into harness folders). When `.awd-builder/canonical/onboarding.yaml` exists with `required: true`, `load_onboarding_gate()` adds a synthetic `require-onboarding` gate applied to `agent/*` and `command/*` (exempting `command/onboard` and `command/memory`). When `required: false`, no blocking gate is injected. `sync/capabilities.py` renders capability warnings/reports (`format_capability_report`).
 
 ### 6.3 The "active `.agents/` harness" concept
 
@@ -383,10 +383,12 @@ Generator-native dirs (`.claude/skills`, ...) also hold third-party skills insta
 | `templates/presets/{operations,research,software}.yaml` | Domain preset workflow plans (explicitly declare default `external_skills`) | `scaffold init --template` |
 | `templates/app-workflow-plan.template.yaml` | Sample app plan | `app init` |
 | `skills/eval-creator/` | Custom builder skill registered in `CUSTOM_BUILDER_SKILLS`; prompts the generator to write `evals/routing.yaml` | copied to canonical skills by `scaffold`; read by `evals init` |
-| `skills/workflow-memory/` | Consent-based memory protocol (remember, recall, forget, compact, export, import) | copied into canonical skills by `scaffold` |
+| `skills/workflow-memory/` | Consent-based memory protocol + v2 bundle export/import (`profile.json` + `memories.json`) | copied into canonical skills by `scaffold` |
+| `skills/workflow-onboarding/` | SOP onboarding protocol populating `.awd-builder/memory/profile.json` | copied into canonical skills by `scaffold` (SOP workflows) |
 | `skills/workflow-enhance/` | Built-in skill backing `/enhance` | copied into canonical skills by `scaffold` |
 | `skills/workflow-trace/` | Built-in skill supporting run tracing | copied into canonical skills by `scaffold` |
 | `commands/memory.md` | `/memory` command that fronts `workflow-memory` | copied into canonical commands by `scaffold` |
+| `commands/onboard.md` | `/onboard` command that fronts `workflow-onboarding` | copied into canonical commands by `scaffold` (SOP workflows) |
 | `commands/enhance.md` | `/enhance` command that fronts `workflow-enhance` | copied into canonical commands by `scaffold` |
 
 Package data is declared in `pyproject.toml` (`[tool.setuptools.package-data]`); a new asset directory must be added there or it will not ship.
