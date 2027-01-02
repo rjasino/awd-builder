@@ -343,11 +343,12 @@ Routing evals test whether a target harness routes user prompts to the expected 
    - `--trials <N>`: run each case `N` times in isolated environments and report pass rates
    - `--threshold <PCT>` / `--critical-threshold <PCT>`: pass-rate gate thresholds (defaults: `90` / `100`)
    - `--only <id>`: run a single eval case
+   - `--model <MODEL>`: override the evaluated harness model (single harness only)
    - `--no-analysis`: skip automatic failure diagnosis
    - `--output <path>` / `--summary <path>`: override default report paths (single harness only)
    - `--dry-run`: preview prompts without calling the harness CLI
 
-   > Routing evals use the selected harness's own configured model, not the top-level generator `model`. Trace tool/skill calls are preferred over self-reported `ROUTE:` lines when present in harness output.
+   `--model` selects the model used by the evaluated harness; it is separate from the top-level generator `model` configured for workflow generation. It applies to routing evals and model-backed outcome cases, including approval gates; deterministic script cases do not call a model. Trace tool/skill calls are preferred over self-reported `ROUTE:` lines when present in harness output.
 
 3. **Compare harnesses & promote exploratory cases**:
 
@@ -369,6 +370,7 @@ Routing evals test whether a target harness routes user prompts to the expected 
 
    ```bash
    awd-builder evals run --harness codex --suite outcomes
+   awd-builder evals run --harness codex --suite outcomes --model gpt-4.1
    awd-builder evals run --harness codex --suite all
    ```
 

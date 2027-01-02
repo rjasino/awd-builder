@@ -56,7 +56,7 @@ ROUTE: none
 """
 
 
-def run_eval_harness(harness, prompt, target, timeout):
+def run_eval_harness(harness, prompt, target, timeout, *, model=None):
     """Run a routing prompt using the selected harness's non-interactive runtime."""
     return run_agent(
         harness,
@@ -64,7 +64,7 @@ def run_eval_harness(harness, prompt, target, timeout):
         target,
         write=False,
         timeout=timeout,
-        model=None,
+        model=model,
         agent=None,
     )
 
@@ -188,6 +188,7 @@ def execute_routing_cases(
     trials=1,
     threshold=DEFAULT_EVAL_THRESHOLD,
     critical_threshold=DEFAULT_EVAL_CRITICAL_THRESHOLD,
+    model=None,
 ):
     """Execute routing eval cases for `trials` iterations and return (failed_ids, results)."""
     failed = []
@@ -208,6 +209,7 @@ def execute_routing_cases(
                         ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog),
                         trial_target,
                         timeout,
+                        model=model,
                     )
                 except WorkflowError as error:
                     code, stdout, stderr = None, "", str(error)

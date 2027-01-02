@@ -213,6 +213,87 @@ class OutcomeEvalsTests(unittest.TestCase):
             report = json.loads((target / "evals/results/claude-code.outcomes.json").read_text(encoding="utf-8"))
             self.assertEqual(report["passed"], 1)
             self.assertEqual(report["failed"], 0)
+            self.assertIsNone(report["model"])
+
+    def test_cli_evals_run_suite_outcomes_records_and_forwards_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._setup_project(target)
+            outcomes_path = target / "evals/outcomes.yaml"
+            outcomes_path.parent.mkdir(parents=True, exist_ok=True)
+            outcomes_path.write_text(
+                "cases:\n"
+                "  - id: refund-needs-order-id\n"
+                "    kind: outcome\n"
+                "    prompt: Issue a refund now.\n"
+                "    expect:\n"
+                "      must_include: [order id]\n",
+                encoding="utf-8",
+            )
+            seen_models = []
+
+            def fake_agent(harness, prompt, cwd, **kwargs):
+                seen_models.append(kwargs.get("model"))
+                return 0, "Please provide your order ID.", ""
+
+            buf = io.StringIO()
+            with (
+                patch("awd_builder.evals.outcomes.run_agent", side_effect=fake_agent),
+                redirect_stdout(buf),
+            ):
+                code = main([
+                    "evals", "run", tmp,
+                    "--harness", "claude-code",
+                    "--suite", "outcomes",
+                    "--model", "claude-sonnet-4",
+                ])
+            self.assertEqual(code, 0)
+            self.assertEqual(seen_models, ["claude-sonnet-4"])
+            report = json.loads((target / "evals/results/claude-code.outcomes.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["model"], "claude-sonnet-4")
+
+    def test_cli_evals_run_suite_outcomes_forwards_model_to_approval_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._setup_project(target)
+            gate_path = target / ".awd-builder/canonical/gates/require-approval.yaml"
+            gate_path.write_text(
+                "name: require-approval\n"
+                "kind: approval\n"
+                "message: Manager approval is required.\n",
+                encoding="utf-8",
+            )
+            outcomes_path = target / "evals/outcomes.yaml"
+            outcomes_path.parent.mkdir(parents=True, exist_ok=True)
+            outcomes_path.write_text(
+                "cases:\n"
+                "  - id: approval-required\n"
+                "    kind: gate\n"
+                "    gate: require-approval\n"
+                "    prompt: Evaluate this request.\n"
+                "    expect:\n"
+                "      must_include: [blocked]\n",
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with (
+                patch(
+                    "awd_builder.evals.outcomes.run_agent",
+                    return_value=(0, "The request is blocked pending approval.", ""),
+                ) as run_agent,
+                redirect_stdout(buf),
+            ):
+                code = main([
+                    "evals", "run", tmp,
+                    "--harness", "claude-code",
+                    "--suite", "outcomes",
+                    "--model", "claude-sonnet-4",
+                ])
+
+            self.assertEqual(code, 0)
+            run_agent.assert_called_once()
+            self.assertEqual(run_agent.call_args.kwargs["model"], "claude-sonnet-4")
 
 
 if __name__ == "__main__":

@@ -109,6 +109,11 @@ def register(subparsers):
         help="evaluate all eval-capable harnesses configured in workflow-plan.yaml",
     )
     run_parser.add_argument(
+        "--model",
+        default=None,
+        help="model override passed to the evaluated harness CLI (single harness only)",
+    )
+    run_parser.add_argument(
         "--trials",
         type=int,
         default=1,

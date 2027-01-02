@@ -1147,6 +1147,74 @@ class EvalResultTests(unittest.TestCase):
             self.assertFalse(results[0]["trial_results"][1]["passed"])
             self.assertEqual(results[0]["passed_count"], 1)
 
+    def test_run_forwards_model_and_records_in_results_and_summary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            seen_models = []
+
+            def fake_agent(harness, prompt, cwd, **kwargs):
+                seen_models.append(kwargs.get("model"))
+                return 0, "ROUTE: agent/planner\n", ""
+
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", side_effect=fake_agent),
+                redirect_stdout(StringIO()),
+            ):
+                code = run(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        evals=None,
+                        eval_set="frozen",
+                        harness=["opencode"],
+                        model="anthropic/claude-sonnet-4",
+                        trials=1,
+                        threshold=90.0,
+                        critical_threshold=100.0,
+                        only=["planning"],
+                        timeout=30,
+                        dry_run=False,
+                        no_analysis=True,
+                    )
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(seen_models, ["anthropic/claude-sonnet-4"])
+            payload = json.loads((target / "evals/results/opencode.json").read_text(encoding="utf-8"))
+            self.assertEqual(payload["model"], "anthropic/claude-sonnet-4")
+            summary = (target / "evals/results/opencode.md").read_text(encoding="utf-8")
+            self.assertIn("Eval model: `anthropic/claude-sonnet-4`", summary)
+
+    def test_run_rejects_model_with_multiple_harnesses(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: demo-workflow\n"
+                "generator: opencode\n"
+                "harnesses: [opencode, claude-code]\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(WorkflowError, "--model cannot be combined with multiple harnesses"):
+                run(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        evals=None,
+                        eval_set="frozen",
+                        harness=["opencode", "claude-code"],
+                        model="anthropic/claude-sonnet-4",
+                        trials=1,
+                        threshold=90.0,
+                        critical_threshold=100.0,
+                        only=[],
+                        timeout=30,
+                        dry_run=True,
+                        no_analysis=True,
+                    )
+                )
+
     def test_init_fresh_normalizes_generated_cases_to_proposed(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)

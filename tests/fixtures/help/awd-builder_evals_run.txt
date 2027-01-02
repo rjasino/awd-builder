@@ -2,8 +2,8 @@ usage: awd-builder evals run [-h] [--plan PLAN] [--set {frozen,holdout,fresh}]
                              [--evals EVALS] [--suite {routing,outcomes,all}]
                              [--outcomes OUTCOMES]
                              (--harness {opencode,claude-code,codex,antigravity} |
-                             --all-harnesses) [--trials TRIALS]
-                             [--threshold THRESHOLD]
+                             --all-harnesses) [--model MODEL]
+                             [--trials TRIALS] [--threshold THRESHOLD]
                              [--critical-threshold CRITICAL_THRESHOLD]
                              [--only ID] [--timeout TIMEOUT] [--output OUTPUT]
                              [--summary SUMMARY] [--no-analysis] [--dry-run]
@@ -30,6 +30,8 @@ options:
                         workflow harness to evaluate (repeatable)
   --all-harnesses       evaluate all eval-capable harnesses configured in
                         workflow-plan.yaml
+  --model MODEL         model override passed to the evaluated harness CLI
+                        (single harness only)
   --trials TRIALS       independent trials per routing case (default: 1)
   --threshold THRESHOLD
                         minimum pass-rate percentage (0-100) for standard
