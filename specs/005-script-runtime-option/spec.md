@@ -4,7 +4,9 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft
+**Completed**: 2027-01-02
+
+**Status**: Complete
 
 **Input**: User description: "script should not default to python but user can choose between python, node or shell. Make that option available on workflow-plan.yaml default it to shell if no option is provided."
 
