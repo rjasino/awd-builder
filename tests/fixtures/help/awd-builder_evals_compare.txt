@@ -1,0 +1,22 @@
+usage: awd-builder evals compare [-h] [--plan PLAN]
+                                 [--set {frozen,holdout,fresh}]
+                                 [--evals EVALS] [--results-dir RESULTS_DIR]
+                                 [--output OUTPUT] [--json]
+                                 [path]
+
+positional arguments:
+  path                  project folder (default: current folder)
+
+options:
+  -h, --help            show this help message and exit
+  --plan PLAN           plan file, relative to the project folder (default:
+                        workflow-plan.yaml)
+  --set {frozen,holdout,fresh}
+                        eval set to compare (default: frozen)
+  --evals EVALS         eval file override for staleness check
+  --results-dir RESULTS_DIR
+                        directory containing per-harness results JSONs
+                        (default: evals/results)
+  --output OUTPUT       optional Markdown file path to write the comparison
+                        table
+  --json                print the comparison matrix as JSON

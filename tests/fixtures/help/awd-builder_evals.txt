@@ -5,6 +5,8 @@ positional arguments:
     init      generate routing eval cases for the workflow
     run       run the routing evals against the workflow
     diagnose  analyze failed cases from a saved routing eval run
+    compare   compare saved routing eval results across harnesses and models
+    promote   promote reviewed cases from fresh into frozen routing evals
 
 options:
   -h, --help  show this help message and exit

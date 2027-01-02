@@ -1,7 +1,10 @@
-usage: awd-builder evals run [-h] [--plan PLAN] [--evals EVALS]
-                             [--suite {routing,outcomes,all}]
+usage: awd-builder evals run [-h] [--plan PLAN] [--set {frozen,holdout,fresh}]
+                             [--evals EVALS] [--suite {routing,outcomes,all}]
                              [--outcomes OUTCOMES]
-                             --harness {opencode,claude-code,codex,antigravity}
+                             (--harness {opencode,claude-code,codex,antigravity} |
+                             --all-harnesses) [--trials TRIALS]
+                             [--threshold THRESHOLD]
+                             [--critical-threshold CRITICAL_THRESHOLD]
                              [--only ID] [--timeout TIMEOUT] [--output OUTPUT]
                              [--summary SUMMARY] [--no-analysis] [--dry-run]
                              [path]
@@ -13,21 +16,33 @@ options:
   -h, --help            show this help message and exit
   --plan PLAN           plan file, relative to the project folder (default:
                         workflow-plan.yaml)
-  --evals EVALS         eval file, relative to the project folder (default:
-                        evals/routing.yaml)
+  --set {frozen,holdout,fresh}
+                        eval set to run: frozen, holdout, or fresh (default:
+                        frozen)
+  --evals EVALS         eval file override, relative to the project folder
+                        (default: by --set, e.g. evals/routing.yaml)
   --suite {routing,outcomes,all}
                         eval suite to run: routing, outcomes, or all (default:
                         routing)
   --outcomes OUTCOMES   outcome eval file, relative to the project folder
                         (default: evals/outcomes.yaml)
   --harness {opencode,claude-code,codex,antigravity}
-                        selected workflow harness to evaluate
+                        workflow harness to evaluate (repeatable)
+  --all-harnesses       evaluate all eval-capable harnesses configured in
+                        workflow-plan.yaml
+  --trials TRIALS       independent trials per routing case (default: 1)
+  --threshold THRESHOLD
+                        minimum pass-rate percentage (0-100) for standard
+                        cases (default: 90.0)
+  --critical-threshold CRITICAL_THRESHOLD
+                        minimum pass-rate percentage (0-100) for critical
+                        cases (default: 100.0)
   --only ID             run only this case id (repeatable)
   --timeout TIMEOUT     seconds per case (default: 300)
-  --output OUTPUT       results JSON path, relative to the project (default:
-                        evals/results.json)
-  --summary SUMMARY     results summary Markdown path, relative to the project
-                        (default: evals/results.md)
+  --output OUTPUT       results JSON path override, relative to the project
+                        (default: evals/results/<harness>.json)
+  --summary SUMMARY     results summary Markdown path override (default:
+                        evals/results/<harness>.md)
   --no-analysis         skip generator-based failure analysis in the Markdown
                         summary
   --dry-run             print the routing prompts without calling the agent

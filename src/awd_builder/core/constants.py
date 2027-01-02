@@ -14,6 +14,20 @@ BLUEPRINT_FILE = "blueprint.yaml"
 APP_PLAN_FILE = "app-workflow-plan.yaml"
 SOP_SOURCE_KINDS = ("text", "docx", "pdf", "image", "clarifications")
 EVAL_FILE = "evals/routing.yaml"
+HOLDOUT_EVAL_FILE = "evals/holdout.yaml"
+FRESH_EVAL_FILE = "evals/fresh.yaml"
+EVAL_SET_FILES = {
+    "frozen": EVAL_FILE,
+    "holdout": HOLDOUT_EVAL_FILE,
+    "fresh": FRESH_EVAL_FILE,
+}
+EVAL_SETS = tuple(EVAL_SET_FILES.keys())
+EVAL_RESULTS_DIR = "evals/results"
+EVAL_COMPARISON_FILE = f"{EVAL_RESULTS_DIR}/comparison.md"
+EVAL_CASE_TYPES = ("positive", "paraphrase", "near-miss", "none")
+EVAL_CASE_STATUSES = ("approved", "proposed")
+DEFAULT_EVAL_THRESHOLD = 90.0
+DEFAULT_EVAL_CRITICAL_THRESHOLD = 100.0
 OUTCOME_EVAL_FILE = "evals/outcomes.yaml"
 EVAL_SUITES = ("routing", "outcomes", "all")
 STATE_FILE = ".awd-builder/state.json"

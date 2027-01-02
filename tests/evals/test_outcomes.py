@@ -210,7 +210,7 @@ class OutcomeEvalsTests(unittest.TestCase):
             with redirect_stdout(buf):
                 code = main(["evals", "run", tmp, "--harness", "claude-code", "--suite", "outcomes"])
             self.assertEqual(code, 0)
-            report = json.loads((target / "evals/outcome-results.json").read_text(encoding="utf-8"))
+            report = json.loads((target / "evals/results/claude-code.outcomes.json").read_text(encoding="utf-8"))
             self.assertEqual(report["passed"], 1)
             self.assertEqual(report["failed"], 0)
 
