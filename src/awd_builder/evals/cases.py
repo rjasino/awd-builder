@@ -174,6 +174,14 @@ def _write_raw_cases(path: Path, cases: list[dict[str, Any]]) -> None:
         raise WorkflowError(f"could not write eval cases to {path}: {error}") from error
 
 
+def mark_cases_proposed(path: Path) -> None:
+    """Mark all raw cases as proposed, preserving their other fields."""
+    cases = _load_raw_cases(path)
+    for case in cases:
+        case["status"] = "proposed"
+    _write_raw_cases(path, cases)
+
+
 def append_proposed_cases(target_path: Path, generated_path: Path, inventory) -> tuple[int, int]:
     """Append newly generated unique cases as `status: proposed` without altering existing cases.
 
