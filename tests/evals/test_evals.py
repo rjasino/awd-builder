@@ -1197,7 +1197,7 @@ class EvalResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(WorkflowError, "--model cannot be combined with multiple harnesses"):
-                evals_code = run(
+                run(
                     SimpleNamespace(
                         path=str(target),
                         plan="workflow-plan.yaml",
