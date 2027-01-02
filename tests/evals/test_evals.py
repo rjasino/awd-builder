@@ -72,6 +72,7 @@ class EvalResultTests(unittest.TestCase):
             "only": [],
             "timeout": 30,
             "dry_run": False,
+            "output": DEFAULT_RESULTS_FILE,
             "summary": DEFAULT_SUMMARY_FILE,
             "no_analysis": False,
         }
@@ -125,7 +126,11 @@ class EvalResultTests(unittest.TestCase):
             results_path = target / DEFAULT_RESULTS_FILE
             payload = json.loads(results_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["format"], "awd-builder-routing-eval-results")
-            self.assertEqual(payload["summary"], {"total": 2, "passed": 1, "failed": 1})
+            self.assertEqual(payload["summary"]["total"], 2)
+            self.assertEqual(payload["summary"]["passed"], 1)
+            self.assertEqual(payload["summary"]["failed"], 1)
+            self.assertEqual(payload["summary"]["total_trials"], 2)
+            self.assertFalse(payload["summary"]["gate_passed"])
             self.assertEqual(payload["results"][0]["actual"], "agent/planner")
             self.assertTrue(payload["results"][0]["passed"])
             self.assertEqual(payload["results"][1]["actual"], "skill/triage")
@@ -143,8 +148,8 @@ class EvalResultTests(unittest.TestCase):
             self.assertIn("### `unrelated`", summary)
             self.assertIn("- Expected: `none`", summary)
             self.assertIn("- Actual: `skill/triage`", summary)
-            self.assertIn("| planning | PASS | agent/planner | agent/planner |", summary)
-            self.assertIn("| unrelated | FAIL | none | skill/triage |", summary)
+            self.assertIn("| planning | PASS | 1/1 (100%) | agent/planner | agent/planner | self-report |", summary)
+            self.assertIn("| unrelated | FAIL | 0/1 (0%) | none | skill/triage | self-report |", summary)
             routing_prompts = [call[0][1] for call in agent.call_args_list[:2]]
             self.assertEqual(agent.call_args_list[0][1].get("agent"), None)
             self.assertEqual(agent.call_args_list[1][1].get("agent"), None)
@@ -761,8 +766,8 @@ class EvalResultTests(unittest.TestCase):
             summary = (target / DEFAULT_SUMMARY_FILE).read_text(encoding="utf-8")
             self.assertIn("All 2 routing cases completed successfully.", summary)
             self.assertNotIn("## Failed Cases", summary)
-            self.assertIn("| planning | PASS | agent/planner | agent/planner |", summary)
-            self.assertIn("| unrelated | PASS | none | none |", summary)
+            self.assertIn("| planning | PASS | 1/1 (100%) | agent/planner | agent/planner | self-report |", summary)
+            self.assertIn("| unrelated | PASS | 1/1 (100%) | none | none | self-report |", summary)
 
     def test_custom_summary_path_is_written(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -930,6 +935,7 @@ class EvalResultTests(unittest.TestCase):
             args = SimpleNamespace(
                 path=str(target),
                 plan="workflow-plan.yaml",
+                eval_set="frozen",
                 force=False,
                 timeout=30,
                 dry_run=False,
@@ -940,6 +946,246 @@ class EvalResultTests(unittest.TestCase):
 
             run_agent.assert_not_called()
             self.assertEqual((target / "evals/routing.yaml").read_text(encoding="utf-8"), existing)
+
+    def test_per_harness_defaults_preserve_sibling_results_and_compare(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            (target / "workflow-plan.yaml").write_text(
+                "name: sample\ngenerator: opencode\nharnesses: [opencode, claude-code]\n",
+                encoding="utf-8",
+            )
+            responses_oc = iter(((0, "ROUTE: agent/planner\n", ""), (0, "ROUTE: none\n", "")))
+            responses_cc = iter(((0, "ROUTE: none\n", ""), (0, "ROUTE: none\n", "")))
+
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", side_effect=lambda *a, **kw: next(responses_oc)),
+                redirect_stdout(StringIO()),
+            ):
+                res_oc = run(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        evals=None,
+                        eval_set="frozen",
+                        harness=["opencode"],
+                        only=[],
+                        timeout=30,
+                        dry_run=False,
+                        no_analysis=True,
+                    )
+                )
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", side_effect=lambda *a, **kw: next(responses_cc)),
+                redirect_stdout(StringIO()),
+            ):
+                res_cc = run(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        evals=None,
+                        eval_set="frozen",
+                        harness=["claude-code"],
+                        only=[],
+                        timeout=30,
+                        dry_run=False,
+                        no_analysis=True,
+                    )
+                )
+
+            self.assertEqual(res_oc, 0)
+            self.assertEqual(res_cc, 1)
+            self.assertTrue((target / "evals/results/opencode.json").is_file())
+            self.assertTrue((target / "evals/results/claude-code.json").is_file())
+            self.assertTrue((target / "evals/results/opencode.md").is_file())
+            self.assertTrue((target / "evals/results/claude-code.md").is_file())
+
+            out = StringIO()
+            with redirect_stdout(out):
+                from awd_builder.evals.compare import compare
+
+                comp_code = compare(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        eval_set="frozen",
+                        evals=None,
+                        results_dir="evals/results",
+                        output="evals/results/comparison.md",
+                        as_json=False,
+                    )
+                )
+            self.assertEqual(comp_code, 0)
+            comp_md = (target / "evals/results/comparison.md").read_text(encoding="utf-8")
+            self.assertIn("opencode", comp_md)
+            self.assertIn("claude-code", comp_md)
+
+    def test_multi_trial_critical_gate_and_confidence_note(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            (target / "evals/routing.yaml").write_text(
+                "cases:\n"
+                "  - id: crit-plan\n"
+                "    type: near-miss\n"
+                "    critical: true\n"
+                "    prompt: Make a plan\n"
+                "    expect: agent/planner\n"
+                "    must_not: [skill/triage]\n"
+                "  - id: none-case\n"
+                "    type: none\n"
+                "    prompt: Say hi\n"
+                "    expect: none\n",
+                encoding="utf-8",
+            )
+            responses = iter((
+                (0, "ROUTE: agent/planner\n", ""),
+                (0, "ROUTE: agent/planner\n", ""),
+                (0, "ROUTE: skill/triage\n", ""),
+                (0, "ROUTE: none\n", ""),
+                (0, "ROUTE: none\n", ""),
+                (0, "ROUTE: none\n", ""),
+            ))
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", side_effect=lambda *a, **kw: next(responses)),
+                redirect_stdout(StringIO()),
+            ):
+                code = run(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        evals=None,
+                        eval_set="frozen",
+                        harness=["opencode"],
+                        trials=3,
+                        threshold=90.0,
+                        critical_threshold=100.0,
+                        only=[],
+                        timeout=30,
+                        dry_run=False,
+                        no_analysis=True,
+                    )
+                )
+            self.assertEqual(code, 1)
+            payload = json.loads((target / "evals/results/opencode.json").read_text(encoding="utf-8"))
+            self.assertEqual(payload["version"], 2)
+            self.assertEqual(payload["summary"]["critical_failed"], 1)
+            self.assertEqual(payload["summary"]["total_trials"], 6)
+            crit = payload["results"][0]
+            self.assertEqual(crit["passed_count"], 2)
+            self.assertEqual(crit["trials"], 3)
+            self.assertIn("skill/triage", crit["violated_must_not"])
+            self.assertIsNotNone(payload["summary"]["confidence_note"])
+
+    def test_fresh_set_non_blocking_and_promote_to_frozen(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            (target / "evals/fresh.yaml").write_text(
+                "cases:\n"
+                "  - id: fresh-1\n"
+                "    prompt: Need a roadmap\n"
+                "    expected: agent/planner\n"
+                "    status: proposed\n",
+                encoding="utf-8",
+            )
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", return_value=(0, "ROUTE: none\n", "")),
+                redirect_stdout(StringIO()),
+            ):
+                fresh_code = run(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        evals=None,
+                        eval_set="fresh",
+                        harness=["opencode"],
+                        only=[],
+                        timeout=30,
+                        dry_run=False,
+                        no_analysis=True,
+                    )
+                )
+            self.assertEqual(fresh_code, 0)
+            self.assertTrue((target / "evals/results/opencode.fresh.json").is_file())
+
+            from awd_builder.evals.workflows import promote
+
+            with redirect_stdout(StringIO()):
+                p_code = promote(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        ids=["fresh-1"],
+                        source="evals/fresh.yaml",
+                        destination="evals/routing.yaml",
+                        dry_run=False,
+                    )
+                )
+            self.assertEqual(p_code, 0)
+            frozen_text = (target / "evals/routing.yaml").read_text(encoding="utf-8")
+            self.assertIn("fresh-1", frozen_text)
+            with self.assertRaises(WorkflowError):
+                promote(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        ids=["fresh-1"],
+                        source="evals/fresh.yaml",
+                        destination="evals/routing.yaml",
+                        dry_run=False,
+                    )
+                )
+
+    def test_holdout_suppresses_failure_analysis_and_diagnose(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            (target / "evals/holdout.yaml").write_text(
+                "cases:\n"
+                "  - id: holdout-1\n"
+                "    prompt: Plan secretly\n"
+                "    expected: agent/planner\n",
+                encoding="utf-8",
+            )
+            with (
+                patch("awd_builder.evals.workflows.validate_eval_harness_installed"),
+                patch("awd_builder.evals.runner.run_agent", return_value=(0, "ROUTE: none\n", "")),
+                patch("awd_builder.evals.workflows.analyze_in_isolation") as mock_analyze,
+                redirect_stdout(StringIO()),
+            ):
+                code = run(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        evals=None,
+                        eval_set="holdout",
+                        harness=["opencode"],
+                        only=[],
+                        timeout=30,
+                        dry_run=False,
+                        no_analysis=False,
+                    )
+                )
+            self.assertEqual(code, 1)
+            mock_analyze.assert_not_called()
+            with self.assertRaises(WorkflowError):
+                diagnose(
+                    SimpleNamespace(
+                        path=str(target),
+                        plan="workflow-plan.yaml",
+                        eval_set="holdout",
+                        harness="opencode",
+                        evals=None,
+                        results=None,
+                        summary=None,
+                        timeout=30,
+                    )
+                )
 
 
 if __name__ == "__main__":

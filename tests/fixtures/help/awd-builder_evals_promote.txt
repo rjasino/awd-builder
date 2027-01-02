@@ -1,0 +1,15 @@
+usage: awd-builder evals promote [-h] [--plan PLAN] [--from SOURCE]
+                                 [--to DESTINATION] [--dry-run]
+                                 [path] ids [ids ...]
+
+positional arguments:
+  path              project folder (default: current folder)
+  ids               case ID(s) to promote
+
+options:
+  -h, --help        show this help message and exit
+  --plan PLAN       plan file, relative to the project folder (default:
+                    workflow-plan.yaml)
+  --from SOURCE     source eval file (default: evals/fresh.yaml)
+  --to DESTINATION  destination eval file (default: evals/routing.yaml)
+  --dry-run         preview promoted cases without writing

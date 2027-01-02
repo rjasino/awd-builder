@@ -51,15 +51,17 @@ class CliDefaultTargetTests(unittest.TestCase):
         self.assertEqual(captured[0].path, "my-project")
 
         self.assertTrue(captured[0].dry_run)
-        self.assertEqual(captured[0].harness, "opencode")
+        self.assertEqual(captured[0].harness, ["opencode"])
 
     def test_evals_run_requires_an_explicit_harness(self):
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             build_parser().parse_args(["evals", "run"])
         args = build_parser().parse_args(["evals", "run", "--harness", "codex"])
-        self.assertEqual(args.harness, "codex")
+        self.assertEqual(args.harness, ["codex"])
         args = build_parser().parse_args(["evals", "run", "--harness", "antigravity"])
-        self.assertEqual(args.harness, "antigravity")
+        self.assertEqual(args.harness, ["antigravity"])
+        args = build_parser().parse_args(["evals", "run", "--all-harnesses"])
+        self.assertTrue(args.all_harnesses)
 
     def test_evals_diagnose_is_not_rewritten_as_legacy_run(self):
         captured = []

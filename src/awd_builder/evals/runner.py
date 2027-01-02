@@ -1,6 +1,7 @@
 """Runtime execution of routing eval cases."""
 
 import tempfile
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from ..core.constants import (
     CANONICAL_AGENTS,
     CANONICAL_COMMANDS,
     CANONICAL_SKILLS,
+    DEFAULT_EVAL_CRITICAL_THRESHOLD,
+    DEFAULT_EVAL_THRESHOLD,
     EVAL_HARNESS_NAMES,
 )
 from ..core.errors import WorkflowError
@@ -24,8 +27,8 @@ from ..plan.exclusions import (
 from ..sync.engine import sync_workflow
 from ..sync.manifest import SYNC_MANIFEST, load_manifest, manifest_outputs
 from ..sync.outputs import is_component_excluded
-from .cases import parse_route
 from .components import populate_eval_workspace
+from .traces import detect_route_from_output
 
 DEFAULT_TIMEOUT = 300
 ROUTING_PROMPT = """\
@@ -161,39 +164,126 @@ def resolve_eval_harness(plan, requested=None):
     return requested
 
 
-def execute_routing_cases(eval_harness, cases, catalog, fallback_aliases, target, timeout):
-    """Execute routing eval cases against eval_harness and return (failed_ids, results)."""
+def execute_routing_cases(
+    eval_harness,
+    cases,
+    catalog,
+    fallback_aliases,
+    target,
+    timeout,
+    *,
+    trials=1,
+    threshold=DEFAULT_EVAL_THRESHOLD,
+    critical_threshold=DEFAULT_EVAL_CRITICAL_THRESHOLD,
+):
+    """Execute routing eval cases for `trials` iterations and return (failed_ids, results)."""
     failed = []
     results = []
     for case in cases:
-        try:
-            code, stdout, stderr = run_eval_harness(
-                eval_harness,
-                ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog),
-                target,
-                timeout,
-            )
-        except WorkflowError as error:
-            code, stdout, stderr = None, "", str(error)
+        must_not = list(case.get("must_not") or [])
+        case_type = case.get("type") or ("none" if case["expected"] == "none" else "positive")
+        is_critical = bool(case.get("critical", False))
+        required_pct = critical_threshold if is_critical else threshold
+        required_ratio = required_pct / 100.0
 
-        reported_route = parse_route(stdout)
-        actual = fallback_aliases.get(reported_route, reported_route)
-        passed = actual == case["expected"]
+        trial_results = []
+        for trial_idx in range(1, trials + 1):
+            try:
+                code, stdout, stderr = run_eval_harness(
+                    eval_harness,
+                    ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog),
+                    target,
+                    timeout,
+                )
+            except WorkflowError as error:
+                code, stdout, stderr = None, "", str(error)
+
+            detection = detect_route_from_output(eval_harness, stdout, fallback_aliases)
+            actual = detection["actual"]
+            observed_canon = {
+                fallback_aliases.get(r, r) for r in detection["observed_calls"]
+            }
+            if actual and actual != "none":
+                observed_canon.add(actual)
+            violated_must_not = [r for r in must_not if r in observed_canon]
+
+            if case_type == "none":
+                passed = (actual == "none") and not violated_must_not
+            else:
+                passed = (actual == case["expected"]) and not violated_must_not
+
+            trial_results.append({
+                "trial": trial_idx,
+                "actual": actual,
+                "reported_route": detection["reported_route"],
+                "trace_route": detection["trace_route"],
+                "detection_source": detection["detection_source"],
+                "observed_calls": detection["observed_calls"],
+                "mismatch_flagged": detection["mismatch_flagged"],
+                "violated_must_not": violated_must_not,
+                "passed": passed,
+                "returncode": code,
+                "stdout": stdout,
+                "stderr": stderr,
+            })
+
+        passed_count = sum(1 for t in trial_results if t["passed"])
+        failed_count = trials - passed_count
+        pass_rate = passed_count / trials if trials else 0.0
+        gate_passed = pass_rate >= required_ratio
+
+        actual_counts = Counter(t["actual"] for t in trial_results)
+        representative_actual = actual_counts.most_common(1)[0][0] if actual_counts else None
+        representative_trial = next(
+            (t for t in trial_results if not t["passed"]),
+            trial_results[0],
+        )
+        detection_source = representative_trial["detection_source"]
+        mismatch_flagged = any(t["mismatch_flagged"] for t in trial_results)
+        violated_any = sorted({r for t in trial_results for r in t["violated_must_not"]})
+
         results.append({
             "id": case["id"],
             "prompt": case["prompt"],
             "expected": case["expected"],
-            "actual": actual,
-            "passed": passed,
-            "returncode": code,
-            "stdout": stdout,
-            "stderr": stderr,
+            "route": case.get("route", case["expected"]),
+            "type": case_type,
+            "critical": is_critical,
+            "must_not": must_not,
+            "status": case.get("status", "approved"),
+            "actual": representative_actual,
+            "detection_source": detection_source,
+            "mismatch_flagged": mismatch_flagged,
+            "violated_must_not": violated_any,
+            "trials": trials,
+            "passed_count": passed_count,
+            "failed_count": failed_count,
+            "pass_rate": pass_rate,
+            "required_threshold": required_ratio,
+            "gate_passed": gate_passed,
+            "passed": gate_passed,
+            "returncode": representative_trial["returncode"],
+            "stdout": representative_trial["stdout"],
+            "stderr": representative_trial["stderr"],
+            "trial_results": trial_results,
         })
-        print(f"[{'PASS' if passed else 'FAIL'}] {case['id']}: expected {case['expected']}, got {actual or 'no route'}")
-        if not passed:
+        rate_display = f" ({passed_count}/{trials})" if trials > 1 else ""
+        crit_display = " [critical]" if is_critical else ""
+        print(
+            f"[{'PASS' if gate_passed else 'FAIL'}] {case['id']}{crit_display}{rate_display}: "
+            f"expected {case['expected']}, got {representative_actual or 'no route'}"
+        )
+        if not gate_passed:
             failed.append(case["id"])
-            if code not in (0, None) or actual is None:
-                detail = "\n".join(part for part in (stderr.strip(), stdout.strip()) if part)[-200:]
+            if representative_trial["returncode"] not in (0, None) or representative_actual is None:
+                detail = "\n".join(
+                    part
+                    for part in (
+                        representative_trial["stderr"].strip(),
+                        representative_trial["stdout"].strip(),
+                    )
+                    if part
+                )[-200:]
                 if detail:
                     print(f"       {detail}")
     return failed, results

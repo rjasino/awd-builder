@@ -315,7 +315,9 @@ Routing evals test whether a target harness routes user prompts to the expected 
    awd-builder evals init
    ```
 
-   This writes `evals/routing.yaml`. Use `--dry-run` to preview the prompt or `--force` to overwrite an existing `evals/routing.yaml`.
+   This writes `evals/routing.yaml` (the frozen set). If `evals/routing.yaml` already exists, `evals init` writes proposed cases to `evals/fresh.yaml` by default so approved cases are never overwritten. Use `--append` to add new `status: proposed` cases to `evals/routing.yaml`, `--dry-run` to preview the prompt, or `--force` to replace it.
+
+   Routing cases support optional contract fields (`route`, `type`: `positive` / `paraphrase` / `near-miss` / `none`, `critical`, `expect` alias for `expected`, `must_not`, and `status`).
 
    To exclude additional non-workflow components from eval generation and runs (`skill/eval-creator` and configured `external_skills` are excluded by default), add them to `workflow-plan.yaml`:
 
@@ -326,24 +328,39 @@ Routing evals test whether a target harness routes user prompts to the expected 
        - skill/awd-*
    ```
 
-2. **Run routing evals** against a supported eval harness (`opencode`, `claude-code`, `codex`, or `antigravity`):
+2. **Run routing evals** against one or more supported eval harnesses (`opencode`, `claude-code`, `codex`, or `antigravity`):
 
    ```bash
    awd-builder evals run --harness codex
+   awd-builder evals run --harness opencode --harness claude-code --trials 3
+   awd-builder evals run --all-harnesses --trials 3
    ```
 
+   Results are stored separately per harness under `evals/results/<harness>.json` and `evals/results/<harness>.md` (with `.holdout` / `.fresh` / `.outcomes` suffixes for other sets) so running one harness never overwrites another.
+
    Useful options:
+   - `--set {frozen,holdout,fresh}`: select the eval set (`fresh` reports advisory findings without failing the gate; `holdout` suppresses automatic failure analysis to avoid overfitting)
+   - `--trials <N>`: run each case `N` times in isolated environments and report pass rates
+   - `--threshold <PCT>` / `--critical-threshold <PCT>`: pass-rate gate thresholds (defaults: `90` / `100`)
    - `--only <id>`: run a single eval case
    - `--no-analysis`: skip automatic failure diagnosis
-   - `--output <path>` / `--summary <path>`: customize report paths (defaults: `evals/results.json`, `evals/results.md`)
+   - `--output <path>` / `--summary <path>`: override default report paths (single harness only)
    - `--dry-run`: preview prompts without calling the harness CLI
 
-   > Routing evals use the selected harness's own configured model, not the top-level generator `model`.
+   > Routing evals use the selected harness's own configured model, not the top-level generator `model`. Trace tool/skill calls are preferred over self-reported `ROUTE:` lines when present in harness output.
 
-3. **Re-analyze saved failures**:
+3. **Compare harnesses & promote exploratory cases**:
 
    ```bash
-   awd-builder evals diagnose
+   awd-builder evals compare
+   awd-builder evals promote <case-id> --dry-run
+   awd-builder evals promote <case-id>
+   ```
+
+4. **Re-analyze saved failures**:
+
+   ```bash
+   awd-builder evals diagnose --harness codex
    ```
 
 4. **Run outcome and negative gate evals** (`evals/outcomes.yaml`):
@@ -439,9 +456,11 @@ gates:
 | `awd-builder sync [p] --reset`                               | Remove manifest-tracked outputs, then rebuild them                                                          |
 | `awd-builder switch <harness> [p]`                           | Switch the active `.agents/` harness and re-sync                                                            |
 | `awd-builder overrides --harness H --agent A [p]`            | Create a starter per-harness agent override YAML                                                            |
-| `awd-builder evals init [p]`                                 | Generate routing eval cases in `evals/routing.yaml`                                                         |
-| `awd-builder evals run [p] --harness H`                      | Run routing evals against a harness and save reports                                                        |
-| `awd-builder evals diagnose [p]`                             | Re-analyze failed cases from saved eval results                                                             |
+| `awd-builder evals init [p]`                                 | Generate routing eval cases without overwriting approved frozen cases                                       |
+| `awd-builder evals run [p] --harness H`                      | Run routing evals (repeatable `--harness` or `--all-harnesses`, `--trials`, `--set`) and save per-harness reports |
+| `awd-builder evals compare [p]`                              | Compare saved per-harness routing eval results in a route × harness × model matrix                          |
+| `awd-builder evals promote [p] <id>...`                      | Promote reviewed cases from `evals/fresh.yaml` into `evals/routing.yaml`                                    |
+| `awd-builder evals diagnose [p] [--harness H]`               | Re-analyze failed cases from saved eval results                                                             |
 | `awd-builder runs log [p] --route R --status S`              | Append a structured run event to `.awd-builder/runs/trace.jsonl`                                            |
 | `awd-builder runs summary [p]`                               | Summarize workflow run history (`--json` supported)                                                         |
 | `awd-builder app init [p]`                                   | Write an `app-workflow-plan.yaml` template into a project                                                   |

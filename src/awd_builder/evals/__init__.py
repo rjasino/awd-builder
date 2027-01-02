@@ -3,6 +3,7 @@
 from ..core.constants import EVAL_FILE, EVAL_HARNESS_NAMES, PLAN_FILE
 from .analysis import analyze_in_isolation, build_analysis_prompt
 from .cases import EXPECTED_PATTERN, ROUTE_PATTERN, load_cases, parse_route
+from .compare import compare
 from .components import (
     DEFAULT_RESULTS_FILE,
     component_drift,
@@ -11,6 +12,7 @@ from .components import (
     load_canonical_components,
     snapshot_components,
 )
+from .diagnose import diagnose
 from .report import DEFAULT_SUMMARY_FILE, save_results, save_summary
 from .runner import (
     DEFAULT_TIMEOUT,
@@ -19,7 +21,7 @@ from .runner import (
     resolve_eval_harness,
     run_eval_harness,
 )
-from .workflows import EVAL_CREATION_PROMPT, diagnose, init, run
+from .workflows import EVAL_CREATION_PROMPT, init, promote, run
 
 
 def register(subparsers):
@@ -157,6 +159,7 @@ __all__ = [
     "ROUTING_PROMPT",
     "analyze_in_isolation",
     "build_analysis_prompt",
+    "compare",
     "component_drift",
     "diagnose",
     "eval_runtime_workspace",
@@ -166,6 +169,7 @@ __all__ = [
     "load_canonical_components",
     "load_cases",
     "parse_route",
+    "promote",
     "register",
     "resolve_eval_harness",
     "run",
