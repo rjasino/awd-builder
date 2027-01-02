@@ -252,6 +252,49 @@ class OutcomeEvalsTests(unittest.TestCase):
             report = json.loads((target / "evals/results/claude-code.outcomes.json").read_text(encoding="utf-8"))
             self.assertEqual(report["model"], "claude-sonnet-4")
 
+    def test_cli_evals_run_suite_outcomes_forwards_model_to_approval_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            self._setup_project(target)
+            gate_path = target / ".awd-builder/canonical/gates/require-approval.yaml"
+            gate_path.write_text(
+                "name: require-approval\n"
+                "kind: approval\n"
+                "message: Manager approval is required.\n",
+                encoding="utf-8",
+            )
+            outcomes_path = target / "evals/outcomes.yaml"
+            outcomes_path.parent.mkdir(parents=True, exist_ok=True)
+            outcomes_path.write_text(
+                "cases:\n"
+                "  - id: approval-required\n"
+                "    kind: gate\n"
+                "    gate: require-approval\n"
+                "    prompt: Evaluate this request.\n"
+                "    expect:\n"
+                "      must_include: [blocked]\n",
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with (
+                patch(
+                    "awd_builder.evals.outcomes.run_agent",
+                    return_value=(0, "The request is blocked pending approval.", ""),
+                ) as run_agent,
+                redirect_stdout(buf),
+            ):
+                code = main([
+                    "evals", "run", tmp,
+                    "--harness", "claude-code",
+                    "--suite", "outcomes",
+                    "--model", "claude-sonnet-4",
+                ])
+
+            self.assertEqual(code, 0)
+            run_agent.assert_called_once()
+            self.assertEqual(run_agent.call_args.kwargs["model"], "claude-sonnet-4")
+
 
 if __name__ == "__main__":
     unittest.main()
