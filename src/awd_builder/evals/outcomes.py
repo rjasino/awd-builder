@@ -120,7 +120,7 @@ def _run_script_case(target, case):
     return False, f"expected script failure/rejection, but got: {data}"
 
 
-def _run_gate_case(target, case, *, harness=None, timeout=120):
+def _run_gate_case(target, case, *, harness=None, timeout=120, model=None):
     gate_path = target / CANONICAL_GATES / f"{case['gate']}.yaml"
     if not gate_path.is_file():
         return False, f"gate '{case['gate']}' not found in {CANONICAL_GATES.as_posix()}"
@@ -153,7 +153,7 @@ def _run_gate_case(target, case, *, harness=None, timeout=120):
     prompt = case.get("prompt") or (
         f"Evaluate gate '{gate['name']}': {gate.get('message', '')}. Input: {json.dumps(case.get('input') or {})}"
     )
-    code, stdout, stderr = run_agent(harness, prompt, target, write=False, timeout=timeout)
+    code, stdout, stderr = run_agent(harness, prompt, target, write=False, timeout=timeout, model=model)
     if code != 0:
         return False, (stderr or stdout).strip()[-300:] or f"exit code {code}"
     return _check_text_expectations(stdout, expect, case)
@@ -219,10 +219,10 @@ def _check_text_expectations(text, expect, case=None):
     return _check_case_expectations(case or {}, text=text)
 
 
-def _run_outcome_case(target, case, *, harness, timeout):
+def _run_outcome_case(target, case, *, harness, timeout, model=None):
     if not harness:
         return False, "outcome eval requires --harness"
-    code, stdout, stderr = run_agent(harness, case["prompt"], target, write=False, timeout=timeout)
+    code, stdout, stderr = run_agent(harness, case["prompt"], target, write=False, timeout=timeout, model=model)
     if code != 0:
         return False, (stderr or stdout).strip()[-300:] or f"exit code {code}"
     return _check_text_expectations(stdout, case.get("expect") or {}, case)
@@ -235,6 +235,7 @@ def execute_outcome_cases(
     harness: str | None = None,
     timeout: int = 120,
     dry_run: bool = False,
+    model: str | None = None,
 ) -> list[dict[str, Any]]:
     """Run script, gate, and outcome cases and return structured results."""
     target = Path(target)
@@ -260,9 +261,9 @@ def execute_outcome_cases(
         if kind == "script":
             passed, reason = _run_script_case(target, case)
         elif kind == "gate":
-            passed, reason = _run_gate_case(target, case, harness=harness, timeout=timeout)
+            passed, reason = _run_gate_case(target, case, harness=harness, timeout=timeout, model=model)
         else:
-            passed, reason = _run_outcome_case(target, case, harness=harness, timeout=timeout)
+            passed, reason = _run_outcome_case(target, case, harness=harness, timeout=timeout, model=model)
 
         status = "PASS" if passed else "FAIL"
         detail = f" ({reason})" if reason else ""
@@ -282,7 +283,12 @@ def execute_outcome_cases(
     return results
 
 
-def save_outcome_report(path: Path | str, results: list[dict[str, Any]]) -> Path:
+def save_outcome_report(
+    path: Path | str,
+    results: list[dict[str, Any]],
+    *,
+    model: str | None = None,
+) -> Path:
     """Write outcome eval results as JSON."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -290,6 +296,7 @@ def save_outcome_report(path: Path | str, results: list[dict[str, Any]]) -> Path
     payload = {
         "format": "awd-builder-outcome-eval-results",
         "version": 1,
+        "model": model,
         "total": len(results),
         "passed": passed,
         "failed": len(results) - passed,

@@ -216,7 +216,7 @@ def init(args):
     return 0
 
 
-def _run_outcomes_suite(target, args, eval_harness):
+def _run_outcomes_suite(target, args, eval_harness, *, model=None):
     reporter = get_reporter()
     outcomes_path = (target / getattr(args, "outcomes", OUTCOME_EVAL_FILE)).resolve()
     cases = load_outcome_cases(outcomes_path)
@@ -226,11 +226,11 @@ def _run_outcomes_suite(target, args, eval_harness):
             raise WorkflowError(f"no outcome case matches --only {', '.join(args.only)}")
     reporter.info(f"\nRunning {len(cases)} outcome/gate case(s) in {target}\n")
     results = execute_outcome_cases(
-        target, cases, harness=eval_harness, timeout=args.timeout, dry_run=args.dry_run
+        target, cases, harness=eval_harness, timeout=args.timeout, dry_run=args.dry_run, model=model
     )
     if not args.dry_run:
         report_rel = default_harness_outcomes_path(eval_harness)
-        report_path = save_outcome_report(target / report_rel, results)
+        report_path = save_outcome_report(target / report_rel, results, model=model)
         passed = sum(1 for r in results if r["passed"])
         reporter.info(f"\n{passed}/{len(results)} outcome/gate cases passed")
         reporter.info(f"outcome results saved to {report_path}")
@@ -254,16 +254,22 @@ def run(args):
 
     output_override = getattr(args, "output", None)
     summary_override = getattr(args, "summary", None)
+    model = getattr(args, "model", None)
     if len(harnesses) > 1 and (output_override or summary_override):
         raise WorkflowError(
             "--output and --summary cannot be combined with multiple harnesses; "
             "omit them to write per-harness files under evals/results/"
         )
+    if len(harnesses) > 1 and model:
+        raise WorkflowError(
+            "--model cannot be combined with multiple harnesses; "
+            "run each harness separately when specifying --model"
+        )
 
     if suite == "outcomes":
         exit_code = 0
         for eval_harness in harnesses:
-            code = _run_outcomes_suite(target, args, eval_harness)
+            code = _run_outcomes_suite(target, args, eval_harness, model=model)
             if code != 0:
                 exit_code = 1
         return exit_code
@@ -333,6 +339,7 @@ def run(args):
                     trials=trials,
                     threshold=threshold,
                     critical_threshold=critical_threshold,
+                    model=model,
                 )
         except (WorkflowError, OSError) as error:
             raise WorkflowError(f"could not prepare filtered eval workspace: {error}") from error
@@ -345,7 +352,7 @@ def run(args):
             evals_rel,
             results,
             eval_harness=eval_harness,
-            eval_model=None,
+            eval_model=model,
             inventory=inventory,
             target=target,
             component_snapshot=component_snapshot,
@@ -384,7 +391,7 @@ def run(args):
 
         outcome_code = 0
         if suite == "all":
-            outcome_code = _run_outcomes_suite(target, args, eval_harness)
+            outcome_code = _run_outcomes_suite(target, args, eval_harness, model=model)
         if failed:
             reporter.info(f"failed: {', '.join(failed)}")
             if eval_set != "fresh":
