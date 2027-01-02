@@ -251,6 +251,17 @@ class EvalResultTests(unittest.TestCase):
 
             self.assertEqual(cases[0]["expected"], "skill/triage")
 
+            eval_path.write_text(
+                "cases:\n"
+                "  - id: bad-route\n"
+                "    prompt: Triage this request\n"
+                "    expected: skill/triage\n"
+                "    route: skill/does-not-exist\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(WorkflowError, "missing or excluded"):
+                load_cases(eval_path, load_canonical_components(target))
+
     def test_eval_exclusions_filter_inventory_and_expected_route_validation(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
@@ -1080,6 +1091,102 @@ class EvalResultTests(unittest.TestCase):
             self.assertIn("skill/triage", crit["violated_must_not"])
             self.assertIsNotNone(payload["summary"]["confidence_note"])
 
+    def test_execute_routing_cases_isolates_trial_workspaces_and_fails_nonzero(self):
+        from awd_builder.evals.runner import execute_routing_cases
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+            seen_marker = []
+            seen_dirs = []
+            call_count = 0
+
+            def fake_agent(harness, prompt, cwd, **kwargs):
+                nonlocal call_count
+                call_count += 1
+                cwd_path = Path(cwd)
+                seen_dirs.append(cwd_path)
+                marker = cwd_path / "trial-mutation.txt"
+                seen_marker.append(marker.exists())
+                if call_count == 1:
+                    marker.write_text("dirty", encoding="utf-8")
+                    return 0, "ROUTE: agent/planner\n", ""
+                return 1, "ROUTE: agent/planner\n", "harness crashed"
+
+            cases = [{
+                "id": "plan",
+                "prompt": "Make a plan",
+                "expected": "agent/planner",
+                "route": "agent/planner",
+                "type": "positive",
+                "critical": False,
+                "must_not": [],
+                "status": "approved",
+            }]
+            with (
+                patch("awd_builder.evals.runner.run_agent", side_effect=fake_agent),
+                redirect_stdout(StringIO()),
+            ):
+                failed, results = execute_routing_cases(
+                    "opencode",
+                    cases,
+                    "- agent/planner: plans",
+                    {},
+                    target,
+                    timeout=30,
+                    trials=2,
+                    threshold=100.0,
+                    critical_threshold=100.0,
+                )
+
+            self.assertEqual(seen_marker, [False, False])
+            self.assertNotEqual(seen_dirs[0], seen_dirs[1])
+            self.assertFalse((target / "trial-mutation.txt").exists())
+            self.assertEqual(failed, ["plan"])
+            self.assertTrue(results[0]["trial_results"][0]["passed"])
+            self.assertFalse(results[0]["trial_results"][1]["passed"])
+            self.assertEqual(results[0]["passed_count"], 1)
+
+    def test_init_fresh_normalizes_generated_cases_to_proposed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            self.make_project(target)
+
+            def fake_generate(generator, prompt, cwd, **kwargs):
+                out_path = Path(cwd) / "evals/fresh.yaml"
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(
+                    "cases:\n"
+                    "  - id: fresh-missing-status\n"
+                    "    prompt: Make a plan\n"
+                    "    expected: agent/planner\n"
+                    "  - id: fresh-approved\n"
+                    "    prompt: Triage this\n"
+                    "    expected: skill/triage\n"
+                    "    status: approved\n",
+                    encoding="utf-8",
+                )
+                return 0, "", ""
+
+            args = SimpleNamespace(
+                path=str(target),
+                plan="workflow-plan.yaml",
+                eval_set="fresh",
+                force=False,
+                append=False,
+                timeout=30,
+                dry_run=False,
+            )
+            with (
+                patch("awd_builder.evals.workflows.run_agent", side_effect=fake_generate),
+                redirect_stdout(StringIO()),
+            ):
+                code = init(args)
+
+            self.assertEqual(code, 0)
+            fresh_cases = load_cases(target / "evals/fresh.yaml", load_canonical_components(target))
+            self.assertEqual([c["status"] for c in fresh_cases], ["proposed", "proposed"])
+
     def test_fresh_set_non_blocking_and_promote_to_frozen(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp)
@@ -1089,6 +1196,10 @@ class EvalResultTests(unittest.TestCase):
                 "  - id: fresh-1\n"
                 "    prompt: Need a roadmap\n"
                 "    expected: agent/planner\n"
+                "    status: proposed\n"
+                "  - id: fresh-2\n"
+                "    prompt: Triage an issue\n"
+                "    expected: skill/triage\n"
                 "    status: proposed\n",
                 encoding="utf-8",
             )
@@ -1129,6 +1240,9 @@ class EvalResultTests(unittest.TestCase):
             self.assertEqual(p_code, 0)
             frozen_text = (target / "evals/routing.yaml").read_text(encoding="utf-8")
             self.assertIn("fresh-1", frozen_text)
+            fresh_remaining = (target / "evals/fresh.yaml").read_text(encoding="utf-8")
+            self.assertNotIn("fresh-1", fresh_remaining)
+            self.assertIn("fresh-2", fresh_remaining)
             with self.assertRaises(WorkflowError):
                 promote(
                     SimpleNamespace(

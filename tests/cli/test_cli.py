@@ -70,6 +70,21 @@ class CliDefaultTargetTests(unittest.TestCase):
 
         self.assertEqual(captured[0].path, "my-project")
 
+    def test_evals_compare_and_promote_are_not_rewritten_as_legacy_run(self):
+        compared = []
+        with patch("awd_builder.evals.compare", side_effect=lambda args: compared.append(args) or 0):
+            self.assertEqual(main(["evals", "compare", "my-project"]), 0)
+        self.assertEqual(compared[0].path, "my-project")
+
+        promoted = []
+        with patch("awd_builder.evals.promote", side_effect=lambda args: promoted.append(args) or 0):
+            self.assertEqual(main(["evals", "promote", "fresh-1"]), 0)
+            self.assertEqual(main(["evals", "promote", "--path", "my-project", "fresh-1", "fresh-2"]), 0)
+        self.assertEqual(promoted[0].path, ".")
+        self.assertEqual(promoted[0].ids, ["fresh-1"])
+        self.assertEqual(promoted[1].path, "my-project")
+        self.assertEqual(promoted[1].ids, ["fresh-1", "fresh-2"])
+
     def test_app_run_install_uv_flag(self):
         parser = build_parser()
         self.assertFalse(parser.parse_args(["app", "run"]).install_uv)

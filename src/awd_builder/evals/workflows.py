@@ -30,6 +30,8 @@ from ..plan.model import resolve_generator_model
 from ..sync.engine import ensure_canonical_layout
 from .analysis import analyze_in_isolation
 from .cases import (
+    _load_raw_cases,
+    _write_raw_cases,
     append_proposed_cases,
     fallback_route_aliases,
     load_cases,
@@ -200,6 +202,11 @@ def init(args):
                     f"Appended {added} proposed case(s) to {evals_path} ({skipped} duplicate(s) skipped)"
                 )
                 return 0
+            if eval_set == "fresh":
+                raw_cases = _load_raw_cases(generated_path)
+                for entry in raw_cases:
+                    entry["status"] = "proposed"
+                _write_raw_cases(generated_path, raw_cases)
             generated_contents = generated_path.read_bytes()
         evals_path.parent.mkdir(parents=True, exist_ok=True)
         evals_path.write_bytes(generated_contents)

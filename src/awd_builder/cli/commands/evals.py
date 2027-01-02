@@ -220,7 +220,9 @@ def register(subparsers):
     promote_parser = actions.add_parser(
         "promote", help="promote reviewed cases from fresh into frozen routing evals"
     )
-    promote_parser.add_argument("path", nargs="?", default=".", help="project folder (default: current folder)")
+    promote_parser.add_argument(
+        "--path", default=".", help="project folder (default: current folder)"
+    )
     promote_parser.add_argument("ids", nargs="+", help="case ID(s) to promote")
     promote_parser.add_argument(
         "--plan", default=PLAN_FILE, help=f"plan file, relative to the project folder (default: {PLAN_FILE})"

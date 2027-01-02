@@ -115,6 +115,11 @@ def load_cases(evals_path, inventory):
                     "command/<name>, or none"
                 )
             route = aliases.get(route, route)
+            if route != "none" and route not in known:
+                raise WorkflowError(
+                    f"case '{case_id}': '{route}' is not available in the eval catalog "
+                    "(it is missing or excluded by workflow-plan.yaml 'evals.exclude')"
+                )
 
         raw_type = case.get("type")
         if raw_type is None:
@@ -244,6 +249,11 @@ def promote_cases(
     if not dry_run:
         target_raw.extend(promoted)
         _write_raw_cases(to_path, target_raw)
+        promoted_ids = {str(item.get("id") or "").strip() for item in promoted}
+        remaining_source = [
+            item for item in source_raw if str(item.get("id") or "").strip() not in promoted_ids
+        ]
+        _write_raw_cases(from_path, remaining_source)
     return promoted
 
 

@@ -1,5 +1,6 @@
 """Runtime execution of routing eval cases."""
 
+import shutil
 import tempfile
 from collections import Counter
 from contextlib import contextmanager
@@ -164,6 +165,18 @@ def resolve_eval_harness(plan, requested=None):
     return requested
 
 
+@contextmanager
+def _trial_workspace(target, isolate):
+    """Yield a pristine copy of `target` for isolated multi-trial execution."""
+    if not isolate:
+        yield Path(target)
+        return
+    with tempfile.TemporaryDirectory(prefix="awd-builder-evals-trial-") as temp:
+        workspace = Path(temp) / "workspace"
+        shutil.copytree(target, workspace, symlinks=True)
+        yield workspace
+
+
 def execute_routing_cases(
     eval_harness,
     cases,
@@ -188,15 +201,16 @@ def execute_routing_cases(
 
         trial_results = []
         for trial_idx in range(1, trials + 1):
-            try:
-                code, stdout, stderr = run_eval_harness(
-                    eval_harness,
-                    ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog),
-                    target,
-                    timeout,
-                )
-            except WorkflowError as error:
-                code, stdout, stderr = None, "", str(error)
+            with _trial_workspace(target, isolate=trials > 1) as trial_target:
+                try:
+                    code, stdout, stderr = run_eval_harness(
+                        eval_harness,
+                        ROUTING_PROMPT.format(prompt=case["prompt"], catalog=catalog),
+                        trial_target,
+                        timeout,
+                    )
+                except WorkflowError as error:
+                    code, stdout, stderr = None, "", str(error)
 
             detection = detect_route_from_output(eval_harness, stdout, fallback_aliases)
             actual = detection["actual"]
@@ -208,9 +222,9 @@ def execute_routing_cases(
             violated_must_not = [r for r in must_not if r in observed_canon]
 
             if case_type == "none":
-                passed = (actual == "none") and not violated_must_not
+                passed = (code == 0) and (actual == "none") and not violated_must_not
             else:
-                passed = (actual == case["expected"]) and not violated_must_not
+                passed = (code == 0) and (actual == case["expected"]) and not violated_must_not
 
             trial_results.append({
                 "trial": trial_idx,
